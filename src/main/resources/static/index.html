@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PayMatch AR — Smart Invoice &amp; Payment Reconciliation</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Auth Overlay -->
+  <div id="auth-view" class="auth-wrapper">
+    <div class="auth-card">
+      <div class="brand-header">
+        <div class="brand-logo">PM</div>
+        <div>
+          <h1>PayMatch AR</h1>
+          <p>Smart Invoice &amp; Payment Reconciliation</p>
+        </div>
+      </div>
+
+      <div class="tab-switch">
+        <button id="tab-login" class="active" onclick="switchAuthTab('login')">Sign In</button>
+        <button id="tab-register" onclick="switchAuthTab('register')">Register Staff</button>
+      </div>
+
+      <form id="login-form" onsubmit="handleLogin(event)">
+        <label>Email</label>
+        <input type="email" id="login-email" placeholder="admin@paymatch.local" required />
+        <label>Password</label>
+        <input type="password" id="login-password" placeholder="Enter password" required />
+        <button type="submit" class="btn-primary full">Sign In</button>
+      </form>
+
+      <form id="register-form" class="hidden" onsubmit="handleRegister(event)">
+        <label>Full Name</label>
+        <input type="text" id="reg-name" placeholder="e.g., Meenakshi Rao" required />
+        <label>Email</label>
+        <input type="email" id="reg-email" placeholder="clerk@paymatch.local" required />
+        <label>Password</label>
+        <input type="password" id="reg-password" placeholder="Create password" required />
+        <label>Role</label>
+        <select id="reg-role" required>
+          <option value="FINANCE_ADMIN">FINANCE_ADMIN</option>
+          <option value="AR_CLERK">AR_CLERK</option>
+          <option value="AUDITOR">AUDITOR</option>
+        </select>
+        <button type="submit" class="btn-primary full">Create Account</button>
+      </form>
+
+      <div id="auth-feedback" class="feedback hidden"></div>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo sm">PM</div>
+        <span>PayMatch AR</span>
+      </div>
+      <nav id="nav-menu">
+        <button data-section="dashboard" class="active" onclick="navigate('dashboard')">Dashboard</button>
+        <button data-section="periods" onclick="navigate('periods')">Periods &amp; Staff</button>
+        <button data-section="clients" onclick="navigate('clients')">Clients &amp; Credits</button>
+        <button data-section="invoices" onclick="navigate('invoices')">Invoices</button>
+        <button data-section="credit-notes" onclick="navigate('credit-notes')">Credit Notes</button>
+        <button data-section="payments" onclick="navigate('payments')">Payments &amp; CSV</button>
+        <button data-section="suspense" onclick="navigate('suspense')">Suspense Workbench</button>
+        <button data-section="ai-reports" onclick="navigate('ai-reports')">AI &amp; Aging Reports</button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div id="user-name" class="user-name">-</div>
+          <span id="user-role" class="badge role">-</span>
+        </div>
+        <button class="btn-ghost full" onclick="logout()">Sign Out</button>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- Dashboard -->
+      <section id="section-dashboard" class="view">
+        <div class="page-head">
+          <h2>Executive Dashboard</h2>
+          <button class="btn-secondary" onclick="loadDashboard()">Refresh</button>
+        </div>
+        <div id="kpi-grid" class="kpi-grid"></div>
+        <div class="two-col">
+          <div class="card">
+            <h3>Receivable Aging Overview</h3>
+            <div id="dashboard-aging"></div>
+          </div>
+          <div class="card">
+            <h3>Recent Audit Trail</h3>
+            <div id="dashboard-audit"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Periods & Staff -->
+      <section id="section-periods" class="view hidden">
+        <div class="page-head"><h2>Accounting Periods &amp; Staff</h2></div>
+        <div class="two-col">
+          <div class="card">
+            <h3>Create Accounting Period</h3>
+            <form onsubmit="handleCreatePeriod(event)" class="grid-form">
+              <div><label>Period Code</label><input id="period-code" placeholder="2026-12" required /></div>
+              <div><label>Start Date</label><input type="date" id="period-start" required /></div>
+              <div><label>End Date</label><input type="date" id="period-end" required /></div>
+              <button type="submit" class="btn-primary">Create Period</button>
+            </form>
+            <table id="periods-table"><thead><tr><th>Code</th><th>Dates</th><th>Status</th><th>Action</th></tr></thead><tbody></tbody></table>
+          </div>
+          <div class="card">
+            <h3>Staff Users (RBAC)</h3>
+            <table id="users-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Action</th></tr></thead><tbody></tbody></table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Clients -->
+      <section id="section-clients" class="view hidden">
+        <div class="page-head"><h2>Clients &amp; On-Account Credits</h2></div>
+        <div class="two-col">
+          <div class="card">
+            <h3>Onboard Client</h3>
+            <form onsubmit="handleCreateClient(event)" class="grid-form">
+              <div><label>Client Code</label><input id="client-code" placeholder="ACME-01" required /></div>
+              <div><label>Name</label><input id="client-name" placeholder="Acme Tech Pvt Ltd" required /></div>
+              <div><label>Email</label><input type="email" id="client-email" placeholder="accounts@acme.in" required /></div>
+              <div><label>Phone</label><input id="client-phone" placeholder="+919876543210" /></div>
+              <div><label>Payment Terms (days)</label><input type="number" id="client-terms" value="30" min="1" required /></div>
+              <div><label>Credit Limit (₹)</label><input type="number" id="client-limit" value="250000" step="0.01" required /></div>
+              <button type="submit" class="btn-primary">Onboard Client</button>
+            </form>
+          </div>
+          <div class="card">
+            <h3>Apply On-Account Credit to Invoice</h3>
+            <form onsubmit="handleApplyCredit(event)" class="grid-form">
+              <div><label>Client ID</label><input type="number" id="apply-credit-client" required /></div>
+              <div><label>Invoice ID</label><input type="number" id="apply-credit-invoice" required /></div>
+              <div><label>Amount (₹)</label><input type="number" id="apply-credit-amount" step="0.01" required /></div>
+              <button type="submit" class="btn-primary">Apply Credit</button>
+            </form>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Client Directory</h3>
+          <table id="clients-table">
+            <thead><tr><th>ID</th><th>Code</th><th>Name</th><th>Terms</th><th>Credit Limit</th><th>On-Account Credit</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Invoices -->
+      <section id="section-invoices" class="view hidden">
+        <div class="page-head"><h2>Invoice Lifecycle &amp; Dispute Holds</h2></div>
+        <div class="card">
+          <h3>Create Itemized Invoice</h3>
+          <form onsubmit="handleCreateInvoice(event)">
+            <div class="form-row">
+              <div><label>Client</label><select id="inv-client" required></select></div>
+              <div><label>Invoice Date</label><input type="date" id="inv-date" required /></div>
+              <div><label>Client PO Ref</label><input id="inv-po" placeholder="PO-8821" /></div>
+              <div><label>Expected TDS (₹)</label><input type="number" id="inv-tds" value="0" step="0.01" /></div>
+            </div>
+            <div class="form-row">
+              <div><label>Line Description</label><input id="inv-desc" placeholder="Consulting Services" required /></div>
+              <div><label>Qty</label><input type="number" id="inv-qty" value="1" min="1" required /></div>
+              <div><label>Unit Price (₹)</label><input type="number" id="inv-price" step="0.01" required /></div>
+              <div><label>Tax %</label><input type="number" id="inv-tax" value="18" step="0.01" /></div>
+            </div>
+            <div class="form-actions">
+              <label class="checkbox-inline"><input type="checkbox" id="inv-post-now" checked /> Post Immediately</label>
+              <button type="submit" class="btn-primary">Create Invoice</button>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <h3>Invoices</h3>
+          <table id="invoices-table">
+            <thead><tr><th>ID</th><th>Number</th><th>Client</th><th>Due Date</th><th>Total</th><th>Outstanding</th><th>Status</th><th>Hold</th><th>Actions</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <div id="reminder-box" class="callout hidden"></div>
+        </div>
+      </section>
+
+      <!-- Credit Notes -->
+      <section id="section-credit-notes" class="view hidden">
+        <div class="page-head"><h2>Credit Notes &amp; Approvals</h2></div>
+        <div class="card">
+          <h3>Request Credit Note (Auto-approved &le; ₹5,000)</h3>
+          <form onsubmit="handleCreateCreditNote(event)" class="form-row">
+            <div><label>Invoice ID</label><input type="number" id="cn-invoice" required /></div>
+            <div><label>Amount (₹)</label><input type="number" id="cn-amount" step="0.01" required /></div>
+            <div><label>Reason</label><input id="cn-reason" placeholder="Scope adjustment" required /></div>
+            <div class="align-end"><button type="submit" class="btn-primary">Submit Credit Note</button></div>
+          </form>
+        </div>
+        <div class="card">
+          <h3>Credit Notes Queue</h3>
+          <table id="credit-notes-table">
+            <thead><tr><th>Number</th><th>Invoice</th><th>Amount</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Payments & CSV -->
+      <section id="section-payments" class="view hidden">
+        <div class="page-head"><h2>Payments, Batch CSV &amp; Auto-Matching</h2></div>
+        <div class="two-col">
+          <div class="card">
+            <h3>Record Single Payment</h3>
+            <form onsubmit="handleRecordPayment(event)" class="grid-form">
+              <div><label>Bank Reference</label><input id="pay-ref" placeholder="NEFT-994821" required /></div>
+              <div><label>Client (optional)</label><select id="pay-client"><option value="">-- Unknown --</option></select></div>
+              <div><label>Date</label><input type="date" id="pay-date" required /></div>
+              <div><label>Amount (₹)</label><input type="number" id="pay-amount" step="0.01" required /></div>
+              <div><label>TDS Deducted (₹)</label><input type="number" id="pay-tds" value="0" step="0.01" /></div>
+              <div><label>Mode</label>
+                <select id="pay-mode">
+                  <option>NEFT</option><option>IMPS</option><option>UPI</option>
+                  <option>WIRE</option><option>CHEQUE</option><option>CASH</option>
+                </select>
+              </div>
+              <div class="span-2"><label>Bank Remark</label><input id="pay-remark" placeholder="e.g., INV-2026-XXXXXX or Acme lump sum" /></div>
+              <button type="submit" class="btn-primary">Record Payment</button>
+            </form>
+          </div>
+          <div class="card">
+            <h3>Batch Bank Statement CSV (JDBC Savepoints)</h3>
+            <p class="muted">Format: <code>bank_reference,client_id,date,amount,mode,remark</code></p>
+            <form onsubmit="handleCsvImport(event)">
+              <input type="file" id="csv-file" accept=".csv" required />
+              <button type="submit" class="btn-primary" style="margin-top: 10px;">Upload &amp; Import CSV</button>
+            </form>
+            <div id="csv-result" class="callout hidden"></div>
+          </div>
+        </div>
+        <div id="match-result" class="callout hidden"></div>
+        <div class="card">
+          <h3>Payments Ledger</h3>
+          <table id="payments-table">
+            <thead><tr><th>ID</th><th>Bank Ref</th><th>Client</th><th>Amount</th><th>Unallocated</th><th>Mode</th><th>Remark</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Suspense Workbench -->
+      <section id="section-suspense" class="view hidden">
+        <div class="page-head">
+          <h2>Suspense Reconciliation Workbench</h2>
+          <button class="btn-secondary" onclick="loadSuspense()">Refresh Queue</button>
+        </div>
+        <div class="two-col">
+          <div class="card">
+            <h3>Unmatched Payments (Suspense Queue)</h3>
+            <table id="suspense-table">
+              <thead><tr><th>ID</th><th>Ref</th><th>Amount</th><th>Remark</th><th>Select</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="card">
+            <h3>AI Match Advisor &amp; Manual Resolution</h3>
+            <div id="suspense-selected" class="muted">Select a payment from the left queue to inspect AI match candidates or resolve manually.</div>
+            <div id="ai-candidates"></div>
+            <div id="suspense-actions" class="hidden" style="margin-top: 14px;">
+              <h4>Manual Allocate to Invoice</h4>
+              <form onsubmit="handleManualSplit(event)" class="form-row">
+                <div><label>Invoice ID</label><input type="number" id="split-invoice-id" required /></div>
+                <div><label>Amount (₹)</label><input type="number" id="split-amount" step="0.01" required /></div>
+                <div class="align-end"><button type="submit" class="btn-primary">Link Payment</button></div>
+              </form>
+              <div class="form-actions" style="margin-top: 12px;">
+                <input type="number" id="park-client-id" placeholder="Client ID" style="width: 120px;" />
+                <button class="btn-secondary" onclick="handleParkCredit()">Park as Client Credit</button>
+                <button class="btn-danger" onclick="handleRefund()">Mark Refunded</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AI & Aging Reports -->
+      <section id="section-ai-reports" class="view hidden">
+        <div class="page-head"><h2>AI Reconciliation Assistant &amp; Aging Reports</h2></div>
+        <div class="two-col">
+          <div class="card">
+            <h3>Unstructured Bank Remark Parser</h3>
+            <form onsubmit="handleParseRemark(event)">
+              <input id="ai-remark-input" placeholder='e.g., IMPS/88312/Acme partial inv102 minus 10% tds' required />
+              <button type="submit" class="btn-primary" style="margin-top: 10px;">Parse Remark</button>
+            </form>
+            <div id="ai-remark-output" class="callout hidden"></div>
+          </div>
+          <div class="card">
+            <h3>Ask AR Insights</h3>
+            <form onsubmit="handleAskInsight(event)">
+              <input id="ai-question-input" placeholder="e.g., Summarize this month's collection health" required />
+              <button type="submit" class="btn-primary" style="margin-top: 10px;">Ask AI</button>
+            </form>
+            <div id="ai-insight-output" class="callout hidden"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Invoice Aging Report</h3>
+          <div id="aging-buckets" class="kpi-grid sm"></div>
+          <table id="aging-table">
+            <thead><tr><th>Invoice</th><th>Client</th><th>Due Date</th><th>Overdue Days</th><th>Bucket</th><th>Outstanding</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>Immutable Audit Trail</h3>
+          <table id="audit-table">
+            <thead><tr><th>ID</th><th>Entity</th><th>Action</th><th>Details</th><th>User</th><th>Time</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
