@@ -16,15 +16,13 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 /**
  * Google Gemini adapter for {@link IAIService} using JDK {@link HttpClient}.
  * Seamlessly delegates to {@link RuleBasedFallbackAdapter} when no API key is configured or on failure.
  */
-@Component
-@Primary
+@Component("geminiAdapter")
 public class GeminiAdapter implements IAIService {
 
     private static final String GEMINI_URL_TEMPLATE =

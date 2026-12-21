@@ -16,7 +16,10 @@ function showToast(msg, isError = false) {
 }
 
 async function apiFetch(path, options = {}) {
-  const headers = options.headers || {};
+  const headers = { ...(options.headers || {}) };
+  if (currentUser && currentUser.token) {
+    headers['X-Auth-Token'] = currentUser.token;
+  }
   if (!(options.body instanceof FormData) && options.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
@@ -99,10 +102,33 @@ function enterApp(user) {
   navigate('dashboard');
 }
 
-function logout() {
+async function logout() {
+  if (currentUser && currentUser.token) {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Auth-Token': currentUser.token } });
+    } catch (_) {}
+  }
   currentUser = null;
   document.getElementById('app-shell').classList.add('hidden');
   document.getElementById('auth-view').classList.remove('hidden');
+}
+
+async function downloadAgingCsv() {
+  try {
+    const res = await fetch('/api/reports/aging/export-csv', {
+      headers: currentUser && currentUser.token ? { 'X-Auth-Token': currentUser.token } : {}
+    });
+    if (!res.ok) throw new Error(`Export failed (${res.status})`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'aging_report.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    showToast(err.message, true);
+  }
 }
 
 /* Navigation */

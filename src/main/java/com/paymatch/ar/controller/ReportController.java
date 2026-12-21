@@ -4,6 +4,8 @@ import com.paymatch.ar.dto.AgingReportResponse;
 import com.paymatch.ar.dto.DashboardSummaryResponse;
 import com.paymatch.ar.dto.ReminderResponse;
 import com.paymatch.ar.service.ReportService;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,6 +35,14 @@ public class ReportController {
     @GetMapping("/aging")
     public ResponseEntity<AgingReportResponse> agingReport() {
         return ResponseEntity.ok(reportService.buildAgingReport());
+    }
+
+    @GetMapping(value = "/aging/export-csv", produces = "text/csv")
+    public ResponseEntity<String> exportAgingCsv() {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=aging_report.csv")
+                .contentType(MediaType.parseMediaType("text/csv"))
+                .body(reportService.exportAgingReportCsv());
     }
 
     @PostMapping("/invoices/{invoiceId}/reminder")

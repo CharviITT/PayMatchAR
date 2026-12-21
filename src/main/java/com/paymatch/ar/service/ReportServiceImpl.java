@@ -99,6 +99,23 @@ public class ReportServiceImpl implements ReportService {
     }
 
     @Override
+    public String exportAgingReportCsv() {
+        AgingReportResponse report = buildAgingReport();
+        StringBuilder csv = new StringBuilder();
+        csv.append("invoice_number,client_id,due_date,overdue_days,bucket,outstanding_amount\n");
+        for (AgingInvoiceItem item : report.invoices()) {
+            csv.append(item.invoiceNumber()).append(',')
+                    .append(item.clientId()).append(',')
+                    .append(item.dueDate()).append(',')
+                    .append(item.overdueDays()).append(',')
+                    .append(item.bucket()).append(',')
+                    .append(item.outstandingAmount().toPlainString())
+                    .append('\n');
+        }
+        return csv.toString();
+    }
+
+    @Override
     public DashboardSummaryResponse buildDashboardSummary() {
         LocalDate today = LocalDate.now();
         List<Invoice> invoices = invoiceRepository.findAll();
