@@ -20,10 +20,14 @@ public class AuthServiceImpl implements AuthService {
 
     private final UserRepository userRepository;
     private final PasswordHasher passwordHasher;
+    private final SessionRegistry sessionRegistry;
 
-    public AuthServiceImpl(UserRepository userRepository, PasswordHasher passwordHasher) {
+    public AuthServiceImpl(UserRepository userRepository,
+                           PasswordHasher passwordHasher,
+                           SessionRegistry sessionRegistry) {
         this.userRepository = userRepository;
         this.passwordHasher = passwordHasher;
+        this.sessionRegistry = sessionRegistry;
     }
 
     @Override
@@ -63,12 +67,16 @@ public class AuthServiceImpl implements AuthService {
             throw new AuthenticationException("Invalid email or password");
         }
 
+        String token = sessionRegistry.createSession(
+                user.getUserId(), user.getFullName(), user.getEmail(), user.getRole());
+
         return new AuthResponse(
                 user.getUserId(),
                 user.getFullName(),
                 user.getEmail(),
                 user.getRole(),
-                "AUTHENTICATED"
+                "AUTHENTICATED",
+                token
         );
     }
 

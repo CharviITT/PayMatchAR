@@ -5,6 +5,7 @@ import com.paymatch.ar.dto.LoginRequest;
 import com.paymatch.ar.dto.RegisterRequest;
 import com.paymatch.ar.dto.UserResponse;
 import com.paymatch.ar.service.AuthService;
+import com.paymatch.ar.service.SessionRegistry;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -14,21 +15,24 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * REST endpoints for staff registration, login, and role management.
+ * REST endpoints for staff registration, login, logout, and role management.
  */
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
 
     private final AuthService authService;
+    private final SessionRegistry sessionRegistry;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, SessionRegistry sessionRegistry) {
         this.authService = authService;
+        this.sessionRegistry = sessionRegistry;
     }
 
     @PostMapping("/register")
@@ -39,6 +43,13 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@RequestBody LoginRequest request) {
         return ResponseEntity.ok(authService.login(request));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Map<String, String>> logout(
+            @RequestHeader(value = "X-Auth-Token", required = false) String token) {
+        sessionRegistry.revokeSession(token);
+        return ResponseEntity.ok(Map.of("status", "LOGGED_OUT"));
     }
 
     @GetMapping("/users")

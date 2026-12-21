@@ -11,6 +11,8 @@ public interface ReportService {
 
     AgingReportResponse buildAgingReport();
 
+    String exportAgingReportCsv();
+
     DashboardSummaryResponse buildDashboardSummary();
 
     ReminderResponse sendInvoiceReminder(Long invoiceId, Long userId);

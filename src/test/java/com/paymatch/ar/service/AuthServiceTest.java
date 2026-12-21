@@ -30,7 +30,7 @@ class AuthServiceTest {
     void setUp() {
         userRepository = mock(UserRepository.class);
         passwordHasher = new PasswordHasher();
-        authService = new AuthServiceImpl(userRepository, passwordHasher);
+        authService = new AuthServiceImpl(userRepository, passwordHasher, new SessionRegistry());
     }
 
     @Test

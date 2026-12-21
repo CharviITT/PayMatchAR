@@ -7,6 +7,7 @@ public record AuthResponse(
         String fullName,
         String email,
         Role role,
-        String status
+        String status,
+        String token
 ) {
 }
