@@ -16,6 +16,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 public class RoleAuthorizationInterceptor implements HandlerInterceptor {
 
     public static final String AUTH_HEADER = "X-Auth-Token";
+    public static final String SESSION_ATTR = "paymatch.session";
 
     private final SessionRegistry sessionRegistry;
 
@@ -30,6 +31,7 @@ public class RoleAuthorizationInterceptor implements HandlerInterceptor {
         String method = request.getMethod().toUpperCase();
 
         if (isPublicEndpoint(path, method)) {
+            attachSessionIfPresent(request);
             return true;
         }
 
@@ -40,7 +42,9 @@ public class RoleAuthorizationInterceptor implements HandlerInterceptor {
             return false;
         }
 
-        Role role = sessionOpt.get().role();
+        SessionRegistry.SessionInfo session = sessionOpt.get();
+        request.setAttribute(SESSION_ATTR, session);
+        Role role = session.role();
         if (isAdminOnlyEndpoint(path, method) && role != Role.FINANCE_ADMIN) {
             writeJsonError(response, HttpServletResponse.SC_FORBIDDEN, "FINANCE_ADMIN role required");
             return false;
@@ -52,6 +56,11 @@ public class RoleAuthorizationInterceptor implements HandlerInterceptor {
         }
 
         return true;
+    }
+
+    private void attachSessionIfPresent(HttpServletRequest request) {
+        sessionRegistry.findSession(request.getHeader(AUTH_HEADER))
+                .ifPresent(session -> request.setAttribute(SESSION_ATTR, session));
     }
 
     private boolean isPublicEndpoint(String path, String method) {

@@ -91,4 +91,20 @@ public class Invoice {
 
     public List<InvoiceLine> getLines() { return lines; }
     public void setLines(List<InvoiceLine> lines) { this.lines = lines; }
+
+    public boolean isDraft() {
+        return status == InvoiceStatus.DRAFT;
+    }
+
+    public boolean isOnHold() {
+        return holdStatus == HoldStatus.ON_HOLD;
+    }
+
+    public boolean canBePosted() {
+        return status == InvoiceStatus.DRAFT;
+    }
+
+    public boolean canAcceptCreditNote() {
+        return status != InvoiceStatus.DRAFT && status != InvoiceStatus.CANCELLED;
+    }
 }

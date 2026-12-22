@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.paymatch.ar.dto.ReconciliationResult;
+import com.paymatch.ar.model.AccountingPeriod;
 import com.paymatch.ar.model.Client;
 import com.paymatch.ar.model.HoldStatus;
 import com.paymatch.ar.model.Invoice;
@@ -14,10 +15,17 @@ import com.paymatch.ar.model.InvoiceStatus;
 import com.paymatch.ar.model.MatchStatus;
 import com.paymatch.ar.model.Payment;
 import com.paymatch.ar.model.PaymentMode;
+import com.paymatch.ar.model.PeriodStatus;
 import com.paymatch.ar.repository.ClientRepository;
 import com.paymatch.ar.repository.InvoiceRepository;
 import com.paymatch.ar.repository.PaymentAllocationRepository;
 import com.paymatch.ar.repository.PaymentRepository;
+import com.paymatch.ar.rule.CreditLimitRule;
+import com.paymatch.ar.rule.DuplicatePaymentRule;
+import com.paymatch.ar.rule.HoldExclusionRule;
+import com.paymatch.ar.rule.PeriodLockRule;
+import com.paymatch.ar.rule.RuleEngine;
+import com.paymatch.ar.rule.ToleranceRule;
 import com.paymatch.ar.strategy.ExactAmountClientStrategy;
 import com.paymatch.ar.strategy.ExactReferenceStrategy;
 import com.paymatch.ar.strategy.FifoLumpSumStrategy;
@@ -36,6 +44,7 @@ class ReconciliationServiceTest {
     private InvoiceRepository invoiceRepository;
     private ClientRepository clientRepository;
     private PaymentAllocationRepository allocationRepository;
+    private AccountingPeriodService periodService;
     private ReconciliationService reconciliationService;
 
     @BeforeEach
@@ -44,17 +53,27 @@ class ReconciliationServiceTest {
         invoiceRepository = mock(InvoiceRepository.class);
         clientRepository = mock(ClientRepository.class);
         allocationRepository = mock(PaymentAllocationRepository.class);
+        periodService = mock(AccountingPeriodService.class);
+        HoldExclusionRule holdExclusionRule = new HoldExclusionRule();
+        ToleranceRule toleranceRule = new ToleranceRule(new BigDecimal("10.00"));
+        RuleEngine ruleEngine = new RuleEngine(
+                new PeriodLockRule(), new CreditLimitRule(), new DuplicatePaymentRule(),
+                toleranceRule, holdExclusionRule);
+
+        when(periodService.requireOpenPeriodForDate(any())).thenReturn(
+                new AccountingPeriod(2L, "2026-12", LocalDate.of(2026, 12, 1),
+                        LocalDate.of(2026, 12, 31), PeriodStatus.OPEN, null, null));
 
         reconciliationService = new ReconciliationServiceImpl(
                 paymentRepository, invoiceRepository, clientRepository, allocationRepository,
+                periodService, mock(AuditService.class), ruleEngine, holdExclusionRule,
                 List.of(
-                        new ExactReferenceStrategy(),
+                        new ExactReferenceStrategy(holdExclusionRule),
                         new ExactAmountClientStrategy(),
-                        new TdsAndToleranceStrategy(),
+                        new TdsAndToleranceStrategy(toleranceRule),
                         new PartialPaymentStrategy(),
                         new FifoLumpSumStrategy()
-                ),
-                new BigDecimal("10.00")
+                )
         );
     }
 
@@ -64,6 +83,7 @@ class ReconciliationServiceTest {
         payment.setPaymentId(509L);
         payment.setBankReference("NEFT-994821");
         payment.setClientId(101L);
+        payment.setPaymentDate(LocalDate.of(2026, 12, 10));
         payment.setAmount(new BigDecimal("27500.00"));
         payment.setAllocatedAmount(BigDecimal.ZERO);
         payment.setUnallocatedAmount(new BigDecimal("27500.00"));
@@ -90,6 +110,7 @@ class ReconciliationServiceTest {
         assertTrue(result.skippedOnHoldInvoices().contains("INV-2026-0102"));
         assertEquals(new BigDecimal("2500.00"), result.addedToOnAccountCredit());
         assertEquals(MatchStatus.OVERPAID_TO_CREDIT, result.finalMatchStatus());
+        assertEquals(new BigDecimal("10000.00"), inv1.getOutstandingAmount());
     }
 
     @Test
@@ -98,6 +119,7 @@ class ReconciliationServiceTest {
         payment.setPaymentId(510L);
         payment.setBankReference("IMPS-001");
         payment.setClientId(null);
+        payment.setPaymentDate(LocalDate.of(2026, 12, 10));
         payment.setAmount(new BigDecimal("5000.00"));
         payment.setAllocatedAmount(BigDecimal.ZERO);
         payment.setUnallocatedAmount(new BigDecimal("5000.00"));

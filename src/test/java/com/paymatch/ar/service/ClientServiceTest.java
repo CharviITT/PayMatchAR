@@ -11,6 +11,7 @@ import com.paymatch.ar.dto.CreateClientRequest;
 import com.paymatch.ar.exception.DuplicateResourceException;
 import com.paymatch.ar.model.Client;
 import com.paymatch.ar.repository.ClientRepository;
+import com.paymatch.ar.repository.InvoiceRepository;
 import java.math.BigDecimal;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,7 +25,8 @@ class ClientServiceTest {
     @BeforeEach
     void setUp() {
         clientRepository = mock(ClientRepository.class);
-        clientService = new ClientServiceImpl(clientRepository);
+        clientService = new ClientServiceImpl(
+                clientRepository, mock(InvoiceRepository.class), mock(InvoiceService.class), mock(AuditService.class));
     }
 
     @Test
@@ -38,7 +40,7 @@ class ClientServiceTest {
             return c;
         });
 
-        ClientResponse response = clientService.createClient(request);
+        ClientResponse response = clientService.createClient(request, 2L);
 
         assertEquals(101L, response.clientId());
         assertEquals("ACME-01", response.clientCode());
@@ -52,6 +54,6 @@ class ClientServiceTest {
                 "ACME-01", "Acme Tech", "accounts@acme.in", null, null, 30, BigDecimal.TEN);
         when(clientRepository.findByCode("ACME-01")).thenReturn(Optional.of(new Client()));
 
-        assertThrows(DuplicateResourceException.class, () -> clientService.createClient(request));
+        assertThrows(DuplicateResourceException.class, () -> clientService.createClient(request, 2L));
     }
 }

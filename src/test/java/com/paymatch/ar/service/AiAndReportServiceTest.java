@@ -87,9 +87,8 @@ class AiAndReportServiceTest {
                 mock(AccountingPeriodRepository.class),
                 mock(ClientRepository.class),
                 new RuleBasedFallbackAdapter(),
+                List.of(new ConsoleNotificationService(), new EmailNotificationService(), new WhatsAppNotificationService()),
                 new WhatsAppNotificationService(),
-                new EmailNotificationService(),
-                new ConsoleNotificationService(),
                 mock(AuditService.class)
         );
 

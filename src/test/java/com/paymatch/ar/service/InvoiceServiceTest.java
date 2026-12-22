@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.paymatch.ar.dto.CreateInvoiceRequest;
 import com.paymatch.ar.dto.InvoiceLineRequest;
 import com.paymatch.ar.dto.InvoiceResponse;
+import com.paymatch.ar.exception.CreditLimitExceededException;
 import com.paymatch.ar.model.AccountingPeriod;
 import com.paymatch.ar.model.Client;
 import com.paymatch.ar.model.HoldStatus;
@@ -17,6 +18,12 @@ import com.paymatch.ar.model.InvoiceStatus;
 import com.paymatch.ar.model.PeriodStatus;
 import com.paymatch.ar.repository.ClientRepository;
 import com.paymatch.ar.repository.InvoiceRepository;
+import com.paymatch.ar.rule.CreditLimitRule;
+import com.paymatch.ar.rule.DuplicatePaymentRule;
+import com.paymatch.ar.rule.HoldExclusionRule;
+import com.paymatch.ar.rule.PeriodLockRule;
+import com.paymatch.ar.rule.RuleEngine;
+import com.paymatch.ar.rule.ToleranceRule;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -36,7 +43,11 @@ class InvoiceServiceTest {
         invoiceRepository = mock(InvoiceRepository.class);
         clientRepository = mock(ClientRepository.class);
         periodService = mock(AccountingPeriodService.class);
-        invoiceService = new InvoiceServiceImpl(invoiceRepository, clientRepository, periodService);
+        RuleEngine ruleEngine = new RuleEngine(
+                new PeriodLockRule(), new CreditLimitRule(), new DuplicatePaymentRule(),
+                new ToleranceRule(new BigDecimal("10.00")), new HoldExclusionRule());
+        invoiceService = new InvoiceServiceImpl(
+                invoiceRepository, clientRepository, periodService, ruleEngine, mock(AuditService.class));
     }
 
     @Test
@@ -49,6 +60,7 @@ class InvoiceServiceTest {
         when(clientRepository.findById(101L)).thenReturn(Optional.of(client));
         when(periodService.requireOpenPeriodForDate(LocalDate.of(2026, 12, 1))).thenReturn(period);
         when(invoiceRepository.sumOutstandingByClient(101L)).thenReturn(BigDecimal.ZERO);
+        when(invoiceRepository.nextSequenceForYear(2026)).thenReturn(104);
         when(invoiceRepository.save(any(Invoice.class))).thenAnswer(inv -> {
             Invoice saved = inv.getArgument(0);
             saved.setInvoiceId(10L);
@@ -66,6 +78,7 @@ class InvoiceServiceTest {
         assertEquals(LocalDate.of(2026, 12, 31), response.dueDate());
         assertEquals(InvoiceStatus.POSTED, response.status());
         assertEquals(HoldStatus.NONE, response.holdStatus());
+        assertEquals("INV-2026-0104", response.invoiceNumber());
     }
 
     @Test
@@ -78,12 +91,13 @@ class InvoiceServiceTest {
         when(clientRepository.findById(101L)).thenReturn(Optional.of(client));
         when(periodService.requireOpenPeriodForDate(any())).thenReturn(period);
         when(invoiceRepository.sumOutstandingByClient(101L)).thenReturn(new BigDecimal("4000.00"));
+        when(invoiceRepository.nextSequenceForYear(2026)).thenReturn(1);
 
         CreateInvoiceRequest request = new CreateInvoiceRequest(
                 101L, LocalDate.of(2026, 12, 1), null, null, 2L, true,
                 List.of(new InvoiceLineRequest("Service", 1, new BigDecimal("2000.00"), BigDecimal.ZERO))
         );
 
-        assertThrows(IllegalArgumentException.class, () -> invoiceService.createInvoice(request));
+        assertThrows(CreditLimitExceededException.class, () -> invoiceService.createInvoice(request));
     }
 }

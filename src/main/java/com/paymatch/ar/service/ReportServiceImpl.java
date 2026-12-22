@@ -19,8 +19,7 @@ import com.paymatch.ar.repository.CreditNoteRepository;
 import com.paymatch.ar.repository.InvoiceRepository;
 import com.paymatch.ar.repository.PaymentRepository;
 import com.paymatch.ar.service.ai.IAIService;
-import com.paymatch.ar.service.notification.ConsoleNotificationService;
-import com.paymatch.ar.service.notification.EmailNotificationService;
+import com.paymatch.ar.service.notification.INotificationService;
 import com.paymatch.ar.service.notification.WhatsAppNotificationService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -43,9 +42,8 @@ public class ReportServiceImpl implements ReportService {
     private final AccountingPeriodRepository periodRepository;
     private final ClientRepository clientRepository;
     private final IAIService aiService;
+    private final List<INotificationService> notificationServices;
     private final WhatsAppNotificationService whatsAppService;
-    private final EmailNotificationService emailService;
-    private final ConsoleNotificationService consoleService;
     private final AuditService auditService;
 
     public ReportServiceImpl(InvoiceRepository invoiceRepository,
@@ -54,9 +52,8 @@ public class ReportServiceImpl implements ReportService {
                              AccountingPeriodRepository periodRepository,
                              ClientRepository clientRepository,
                              IAIService aiService,
+                             List<INotificationService> notificationServices,
                              WhatsAppNotificationService whatsAppService,
-                             EmailNotificationService emailService,
-                             ConsoleNotificationService consoleService,
                              AuditService auditService) {
         this.invoiceRepository = invoiceRepository;
         this.paymentRepository = paymentRepository;
@@ -64,14 +61,14 @@ public class ReportServiceImpl implements ReportService {
         this.periodRepository = periodRepository;
         this.clientRepository = clientRepository;
         this.aiService = aiService;
+        this.notificationServices = notificationServices;
         this.whatsAppService = whatsAppService;
-        this.emailService = emailService;
-        this.consoleService = consoleService;
         this.auditService = auditService;
     }
 
     @Override
     public AgingReportResponse buildAgingReport() {
+        invoiceRepository.markOverdueInvoices(LocalDate.now());
         LocalDate today = LocalDate.now();
         Map<String, BigDecimal> bucketTotals = new LinkedHashMap<>();
         bucketTotals.put("CURRENT", BigDecimal.ZERO);
@@ -117,6 +114,7 @@ public class ReportServiceImpl implements ReportService {
 
     @Override
     public DashboardSummaryResponse buildDashboardSummary() {
+        invoiceRepository.markOverdueInvoices(LocalDate.now());
         LocalDate today = LocalDate.now();
         List<Invoice> invoices = invoiceRepository.findAll();
 
@@ -167,8 +165,15 @@ public class ReportServiceImpl implements ReportService {
         String message = aiService.draftReminder(client, invoice, overdueDays);
         String subject = "Payment Reminder: " + invoice.getInvoiceNumber();
 
-        consoleService.send(client.getEmail(), subject, message);
-        String emailStatus = emailService.send(client.getEmail(), subject, message);
+        String emailStatus = "SKIPPED";
+        for (INotificationService channel : notificationServices) {
+            String result = channel.send(
+                    "WHATSAPP".equals(channel.channel()) ? client.getPhone() : client.getEmail(),
+                    subject, message);
+            if ("EMAIL".equals(channel.channel())) {
+                emailStatus = result;
+            }
+        }
         String whatsappLink = whatsAppService.buildShareLink(client.getPhone(), message);
 
         auditService.log("INVOICE", invoiceId, "SEND_REMINDER",

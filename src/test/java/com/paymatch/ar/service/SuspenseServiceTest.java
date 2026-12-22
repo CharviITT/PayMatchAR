@@ -43,8 +43,9 @@ class SuspenseServiceTest {
         clientRepository = mock(ClientRepository.class);
         allocationRepository = mock(PaymentAllocationRepository.class);
         auditService = mock(AuditService.class);
+        AccountingPeriodService periodService = mock(AccountingPeriodService.class);
         suspenseService = new SuspenseServiceImpl(
-                paymentRepository, invoiceRepository, clientRepository, allocationRepository, auditService);
+                paymentRepository, invoiceRepository, clientRepository, allocationRepository, auditService, periodService);
     }
 
     @Test

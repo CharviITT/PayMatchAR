@@ -4,6 +4,7 @@ import com.paymatch.ar.dto.ManualSplitRequest;
 import com.paymatch.ar.dto.PaymentResponse;
 import com.paymatch.ar.dto.ReconciliationResult;
 import com.paymatch.ar.service.SuspenseService;
+import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -38,23 +39,28 @@ public class SuspenseController {
     @PostMapping("/{paymentId}/split")
     public ResponseEntity<ReconciliationResult> manualSplit(
             @PathVariable Long paymentId,
-            @RequestBody ManualSplitRequest request) {
-        return ResponseEntity.ok(suspenseService.manualSplitAllocate(paymentId, request));
+            @RequestBody ManualSplitRequest request,
+            HttpServletRequest httpRequest) {
+        ManualSplitRequest attributed = new ManualSplitRequest(
+                CurrentUser.require(httpRequest).userId(), request.allocations());
+        return ResponseEntity.ok(suspenseService.manualSplitAllocate(paymentId, attributed));
     }
 
     @PatchMapping("/{paymentId}/park-credit")
     public ResponseEntity<PaymentResponse> parkAsCredit(
             @PathVariable Long paymentId,
             @RequestParam Long clientId,
-            @RequestParam(defaultValue = "1") Long userId) {
-        return ResponseEntity.ok(suspenseService.parkAsClientCredit(paymentId, clientId, userId));
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(suspenseService.parkAsClientCredit(
+                paymentId, clientId, CurrentUser.require(httpRequest).userId()));
     }
 
     @PatchMapping("/{paymentId}/refund")
     public ResponseEntity<PaymentResponse> markRefunded(
             @PathVariable Long paymentId,
-            @RequestParam(defaultValue = "1") Long userId) {
-        return ResponseEntity.ok(suspenseService.markRefunded(paymentId, userId));
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(suspenseService.markRefunded(
+                paymentId, CurrentUser.require(httpRequest).userId()));
     }
 
     @PostMapping("/apply-credit")
@@ -62,8 +68,9 @@ public class SuspenseController {
             @RequestParam Long clientId,
             @RequestParam Long invoiceId,
             @RequestParam BigDecimal amount,
-            @RequestParam(defaultValue = "1") Long userId) {
-        suspenseService.applyOnAccountCreditToInvoice(clientId, invoiceId, amount, userId);
+            HttpServletRequest httpRequest) {
+        suspenseService.applyOnAccountCreditToInvoice(
+                clientId, invoiceId, amount, CurrentUser.require(httpRequest).userId());
         return ResponseEntity.ok(Map.of(
                 "clientId", clientId,
                 "invoiceId", invoiceId,

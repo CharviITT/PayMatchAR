@@ -34,8 +34,10 @@ class CreditNoteServiceTest {
         creditNoteRepository = mock(CreditNoteRepository.class);
         invoiceRepository = mock(InvoiceRepository.class);
         periodService = mock(AccountingPeriodService.class);
+        when(periodService.requireOpenPeriodForDate(any())).thenReturn(null);
         creditNoteService = new CreditNoteServiceImpl(
-                creditNoteRepository, invoiceRepository, periodService, new BigDecimal("5000.00"));
+                creditNoteRepository, invoiceRepository, periodService, mock(AuditService.class),
+                new BigDecimal("5000.00"));
     }
 
     @Test

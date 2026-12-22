@@ -19,8 +19,7 @@
       </div>
 
       <div class="tab-switch">
-        <button id="tab-login" class="active" onclick="switchAuthTab('login')">Sign In</button>
-        <button id="tab-register" onclick="switchAuthTab('register')">Register Staff</button>
+        <button id="tab-login" class="active">Sign In</button>
       </div>
 
       <form id="login-form" onsubmit="handleLogin(event)">
@@ -31,22 +30,7 @@
         <button type="submit" class="btn-primary full">Sign In</button>
       </form>
 
-      <form id="register-form" class="hidden" onsubmit="handleRegister(event)">
-        <label>Full Name</label>
-        <input type="text" id="reg-name" placeholder="e.g., Meenakshi Rao" required />
-        <label>Email</label>
-        <input type="email" id="reg-email" placeholder="clerk@paymatch.local" required />
-        <label>Password</label>
-        <input type="password" id="reg-password" placeholder="Create password" required />
-        <label>Role</label>
-        <select id="reg-role" required>
-          <option value="FINANCE_ADMIN">FINANCE_ADMIN</option>
-          <option value="AR_CLERK">AR_CLERK</option>
-          <option value="AUDITOR">AUDITOR</option>
-        </select>
-        <button type="submit" class="btn-primary full">Create Account</button>
-      </form>
-
+      <p class="muted">Demo: admin@paymatch.local / clerk@paymatch.local / auditor@paymatch.local — Password123</p>
       <div id="auth-feedback" class="feedback hidden"></div>
     </div>
   </div>
@@ -115,6 +99,19 @@
           </div>
           <div class="card">
             <h3>Staff Users (RBAC)</h3>
+            <form onsubmit="handleRegister(event)" class="grid-form">
+              <div><label>Full Name</label><input id="reg-name" required /></div>
+              <div><label>Email</label><input type="email" id="reg-email" required /></div>
+              <div><label>Password</label><input type="password" id="reg-password" required /></div>
+              <div><label>Role</label>
+                <select id="reg-role" required>
+                  <option value="AR_CLERK">AR_CLERK</option>
+                  <option value="AUDITOR">AUDITOR</option>
+                  <option value="FINANCE_ADMIN">FINANCE_ADMIN</option>
+                </select>
+              </div>
+              <button type="submit" class="btn-primary">Register Staff</button>
+            </form>
             <table id="users-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Action</th></tr></thead><tbody></tbody></table>
           </div>
         </div>
@@ -149,9 +146,10 @@
         <div class="card">
           <h3>Client Directory</h3>
           <table id="clients-table">
-            <thead><tr><th>ID</th><th>Code</th><th>Name</th><th>Terms</th><th>Credit Limit</th><th>On-Account Credit</th></tr></thead>
+            <thead><tr><th>ID</th><th>Code</th><th>Name</th><th>Terms</th><th>Credit Limit</th><th>On-Account Credit</th><th>Ledger</th></tr></thead>
             <tbody></tbody>
           </table>
+          <div id="client-ledger" class="callout hidden"></div>
         </div>
       </section>
 

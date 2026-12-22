@@ -32,8 +32,9 @@ public class FifoLumpSumStrategy implements MatchingStrategy {
             if (context.getRemainingAmount().compareTo(BigDecimal.ZERO) <= 0) {
                 break;
             }
-            BigDecimal toAllocate = context.getRemainingAmount().min(inv.getOutstandingAmount());
-            inv.setOutstandingAmount(inv.getOutstandingAmount().subtract(toAllocate));
+            BigDecimal outstanding = context.outstandingOf(inv);
+            BigDecimal toAllocate = context.getRemainingAmount().min(outstanding);
+            context.reduceOutstanding(inv, toAllocate);
             context.setRemainingAmount(context.getRemainingAmount().subtract(toAllocate));
             context.getAllocations().add(new AllocationSummary(
                     inv.getInvoiceNumber(), toAllocate, BigDecimal.ZERO, BigDecimal.ZERO, name()));

@@ -7,20 +7,27 @@ import com.paymatch.ar.exception.ResourceNotFoundException;
 import com.paymatch.ar.model.AccountingPeriod;
 import com.paymatch.ar.model.PeriodStatus;
 import com.paymatch.ar.repository.AccountingPeriodRepository;
+import com.paymatch.ar.rule.RuleEngine;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.stereotype.Service;
 
 /**
- * Default implementation of {@link AccountingPeriodService}.
+ * Accounting period lifecycle and period-lock checks.
  */
 @Service
 public class AccountingPeriodServiceImpl implements AccountingPeriodService {
 
     private final AccountingPeriodRepository periodRepository;
+    private final RuleEngine ruleEngine;
+    private final AuditService auditService;
 
-    public AccountingPeriodServiceImpl(AccountingPeriodRepository periodRepository) {
+    public AccountingPeriodServiceImpl(AccountingPeriodRepository periodRepository,
+                                       RuleEngine ruleEngine,
+                                       AuditService auditService) {
         this.periodRepository = periodRepository;
+        this.ruleEngine = ruleEngine;
+        this.auditService = auditService;
     }
 
     @Override
@@ -44,7 +51,9 @@ public class AccountingPeriodServiceImpl implements AccountingPeriodService {
         period.setEndDate(request.endDate());
         period.setStatus(PeriodStatus.OPEN);
 
-        return toResponse(periodRepository.save(period));
+        AccountingPeriod saved = periodRepository.save(period);
+        auditService.log("PERIOD", saved.getPeriodId(), "CREATE", "Opened " + saved.getPeriodCode(), null);
+        return toResponse(saved);
     }
 
     @Override
@@ -61,6 +70,7 @@ public class AccountingPeriodServiceImpl implements AccountingPeriodService {
         periodRepository.updateStatus(periodId, PeriodStatus.CLOSED, adminUserId);
         period.setStatus(PeriodStatus.CLOSED);
         period.setClosedBy(adminUserId);
+        auditService.log("PERIOD", periodId, "CLOSE", "Closed " + period.getPeriodCode(), adminUserId);
         return toResponse(period);
     }
 
@@ -71,16 +81,14 @@ public class AccountingPeriodServiceImpl implements AccountingPeriodService {
         periodRepository.updateStatus(periodId, PeriodStatus.OPEN, null);
         period.setStatus(PeriodStatus.OPEN);
         period.setClosedBy(null);
+        auditService.log("PERIOD", periodId, "REOPEN", "Reopened " + period.getPeriodCode(), null);
         return toResponse(period);
     }
 
     @Override
     public AccountingPeriod requireOpenPeriodForDate(LocalDate date) {
-        AccountingPeriod period = periodRepository.findByDate(date)
-                .orElseThrow(() -> new IllegalArgumentException("No accounting period configured for date: " + date));
-        if (period.getStatus() == PeriodStatus.CLOSED) {
-            throw new IllegalArgumentException("Accounting period " + period.getPeriodCode() + " is CLOSED");
-        }
+        AccountingPeriod period = periodRepository.findByDate(date).orElse(null);
+        ruleEngine.assertPeriodOpen(period);
         return period;
     }
 

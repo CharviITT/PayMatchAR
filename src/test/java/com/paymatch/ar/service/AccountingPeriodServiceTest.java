@@ -5,9 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.paymatch.ar.exception.PeriodLockedException;
 import com.paymatch.ar.model.AccountingPeriod;
 import com.paymatch.ar.model.PeriodStatus;
 import com.paymatch.ar.repository.AccountingPeriodRepository;
+import com.paymatch.ar.rule.CreditLimitRule;
+import com.paymatch.ar.rule.DuplicatePaymentRule;
+import com.paymatch.ar.rule.HoldExclusionRule;
+import com.paymatch.ar.rule.PeriodLockRule;
+import com.paymatch.ar.rule.RuleEngine;
+import com.paymatch.ar.rule.ToleranceRule;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,7 +29,10 @@ class AccountingPeriodServiceTest {
     @BeforeEach
     void setUp() {
         periodRepository = mock(AccountingPeriodRepository.class);
-        periodService = new AccountingPeriodServiceImpl(periodRepository);
+        RuleEngine ruleEngine = new RuleEngine(
+                new PeriodLockRule(), new CreditLimitRule(), new DuplicatePaymentRule(),
+                new ToleranceRule(new BigDecimal("10.00")), new HoldExclusionRule());
+        periodService = new AccountingPeriodServiceImpl(periodRepository, ruleEngine, mock(AuditService.class));
     }
 
     @Test
@@ -45,6 +56,6 @@ class AccountingPeriodServiceTest {
                 PeriodStatus.CLOSED, 1L, null);
         when(periodRepository.findByDate(date)).thenReturn(Optional.of(closedPeriod));
 
-        assertThrows(IllegalArgumentException.class, () -> periodService.requireOpenPeriodForDate(date));
+        assertThrows(PeriodLockedException.class, () -> periodService.requireOpenPeriodForDate(date));
     }
 }

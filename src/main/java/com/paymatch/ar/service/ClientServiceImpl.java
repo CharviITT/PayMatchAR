@@ -1,17 +1,22 @@
 package com.paymatch.ar.service;
 
+import com.paymatch.ar.dto.ClientLedgerResponse;
 import com.paymatch.ar.dto.ClientResponse;
 import com.paymatch.ar.dto.CreateClientRequest;
+import com.paymatch.ar.dto.InvoiceResponse;
 import com.paymatch.ar.exception.DuplicateResourceException;
 import com.paymatch.ar.exception.ResourceNotFoundException;
 import com.paymatch.ar.model.Client;
+import com.paymatch.ar.model.Invoice;
+import com.paymatch.ar.model.InvoiceStatus;
 import com.paymatch.ar.repository.ClientRepository;
+import com.paymatch.ar.repository.InvoiceRepository;
 import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.stereotype.Service;
 
 /**
- * Default implementation of {@link ClientService}.
+ * Client master data, credit profile, and ledger totals.
  */
 @Service
 public class ClientServiceImpl implements ClientService {
@@ -20,13 +25,22 @@ public class ClientServiceImpl implements ClientService {
     private static final BigDecimal DEFAULT_CREDIT_LIMIT = new BigDecimal("100000.00");
 
     private final ClientRepository clientRepository;
+    private final InvoiceRepository invoiceRepository;
+    private final InvoiceService invoiceService;
+    private final AuditService auditService;
 
-    public ClientServiceImpl(ClientRepository clientRepository) {
+    public ClientServiceImpl(ClientRepository clientRepository,
+                             InvoiceRepository invoiceRepository,
+                             InvoiceService invoiceService,
+                             AuditService auditService) {
         this.clientRepository = clientRepository;
+        this.invoiceRepository = invoiceRepository;
+        this.invoiceService = invoiceService;
+        this.auditService = auditService;
     }
 
     @Override
-    public ClientResponse createClient(CreateClientRequest request) {
+    public ClientResponse createClient(CreateClientRequest request, Long userId) {
         if (request == null || isBlank(request.clientCode()) || isBlank(request.name()) || isBlank(request.email())) {
             throw new IllegalArgumentException("Client code, name, and email are required");
         }
@@ -53,14 +67,34 @@ public class ClientServiceImpl implements ClientService {
         client.setCreditLimit(creditLimit);
         client.setOnAccountCredit(BigDecimal.ZERO);
 
-        return toResponse(clientRepository.save(client));
+        Client saved = clientRepository.save(client);
+        auditService.log("CLIENT", saved.getClientId(), "CREATE",
+                "Onboarded " + saved.getClientCode(), userId);
+        return toResponse(saved);
     }
 
     @Override
     public ClientResponse getClientById(Long clientId) {
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() -> new ResourceNotFoundException("Client not found: " + clientId));
-        return toResponse(client);
+        return toResponse(findOrThrow(clientId));
+    }
+
+    @Override
+    public ClientLedgerResponse getClientLedger(Long clientId) {
+        Client client = findOrThrow(clientId);
+        List<InvoiceResponse> openInvoices = invoiceRepository.findByClientId(clientId).stream()
+                .filter(this::isOpenInvoice)
+                .map(invoiceService::toResponse)
+                .toList();
+        return new ClientLedgerResponse(
+                client.getClientId(),
+                client.getClientCode(),
+                client.getName(),
+                invoiceRepository.sumBilledByClient(clientId),
+                invoiceRepository.sumPaidByClient(clientId),
+                invoiceRepository.sumOutstandingByClient(clientId),
+                client.getOnAccountCredit(),
+                openInvoices
+        );
     }
 
     @Override
@@ -68,6 +102,17 @@ public class ClientServiceImpl implements ClientService {
         return clientRepository.findAll().stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    private boolean isOpenInvoice(Invoice invoice) {
+        return invoice.getOutstandingAmount().compareTo(BigDecimal.ZERO) > 0
+                && invoice.getStatus() != InvoiceStatus.DRAFT
+                && invoice.getStatus() != InvoiceStatus.CANCELLED;
+    }
+
+    private Client findOrThrow(Long clientId) {
+        return clientRepository.findById(clientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found: " + clientId));
     }
 
     private ClientResponse toResponse(Client client) {

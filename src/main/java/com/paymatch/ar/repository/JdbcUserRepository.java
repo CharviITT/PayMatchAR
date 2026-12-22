@@ -84,4 +84,10 @@ public class JdbcUserRepository implements UserRepository {
         String sql = "UPDATE users SET is_active = ? WHERE user_id = ?";
         jdbcOperations.update(sql, active, userId);
     }
+
+    @Override
+    public long count() {
+        Long count = jdbcOperations.queryForObject("SELECT COUNT(*) FROM users", Long.class);
+        return count == null ? 0L : count;
+    }
 }
