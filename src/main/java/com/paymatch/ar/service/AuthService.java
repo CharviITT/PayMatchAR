@@ -4,6 +4,7 @@ import com.paymatch.ar.dto.AuthResponse;
 import com.paymatch.ar.dto.LoginRequest;
 import com.paymatch.ar.dto.RegisterRequest;
 import com.paymatch.ar.dto.UserResponse;
+import com.paymatch.ar.model.Role;
 import java.util.List;
 
 /**
@@ -11,11 +12,11 @@ import java.util.List;
  */
 public interface AuthService {
 
-    UserResponse register(RegisterRequest request);
+    UserResponse register(RegisterRequest request, Long actorUserId, Role actorRole);
 
     AuthResponse login(LoginRequest request);
 
     List<UserResponse> listUsers();
 
-    void setUserActiveStatus(Long userId, boolean active);
+    void setUserActiveStatus(Long userId, boolean active, Long actorUserId);
 }

@@ -2,11 +2,11 @@ package com.paymatch.ar.controller;
 
 import com.paymatch.ar.dto.ReconciliationResult;
 import com.paymatch.ar.service.ReconciliationService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -25,7 +25,8 @@ public class ReconciliationController {
     @PostMapping("/payments/{paymentId}")
     public ResponseEntity<ReconciliationResult> reconcilePayment(
             @PathVariable Long paymentId,
-            @RequestParam(defaultValue = "1") Long userId) {
-        return ResponseEntity.ok(reconciliationService.reconcilePayment(paymentId, userId));
+            HttpServletRequest request) {
+        return ResponseEntity.ok(reconciliationService.reconcilePayment(
+                paymentId, CurrentUser.require(request).userId()));
     }
 }

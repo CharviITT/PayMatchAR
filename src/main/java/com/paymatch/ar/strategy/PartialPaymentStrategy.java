@@ -29,10 +29,10 @@ public class PartialPaymentStrategy implements MatchingStrategy {
             return false;
         }
         Invoice inv = eligible.get(0);
-        if (remaining.compareTo(inv.getOutstandingAmount()) >= 0) {
+        if (remaining.compareTo(context.outstandingOf(inv)) >= 0) {
             return false;
         }
-        inv.setOutstandingAmount(inv.getOutstandingAmount().subtract(remaining));
+        context.reduceOutstanding(inv, remaining);
         context.setRemainingAmount(BigDecimal.ZERO);
         context.getAllocations().add(new AllocationSummary(
                 inv.getInvoiceNumber(), remaining, BigDecimal.ZERO, BigDecimal.ZERO, name()));

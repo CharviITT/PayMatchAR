@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.paymatch.ar.config.RoleAuthorizationInterceptor;
+import com.paymatch.ar.exception.CreditLimitExceededException;
 import com.paymatch.ar.exception.DuplicateResourceException;
+import com.paymatch.ar.exception.PeriodLockedException;
 import com.paymatch.ar.model.AccountingPeriod;
 import com.paymatch.ar.model.HoldStatus;
 import com.paymatch.ar.model.Invoice;
@@ -28,14 +30,14 @@ class RuleEngineAndRbacTest {
     void periodLockRuleBlocksClosedPeriod() {
         PeriodLockRule rule = new PeriodLockRule();
         AccountingPeriod closed = new AccountingPeriod(1L, "2026-11", null, null, PeriodStatus.CLOSED, 1L, null);
-        assertThrows(IllegalArgumentException.class, () -> rule.validate(closed));
+        assertThrows(PeriodLockedException.class, () -> rule.validate(closed));
     }
 
     @Test
     void creditLimitRuleBlocksExcessExposure() {
         CreditLimitRule rule = new CreditLimitRule();
         var ctx = new CreditLimitRule.Context("ACME", new BigDecimal("9000.00"), new BigDecimal("2000.00"), new BigDecimal("10000.00"));
-        assertThrows(IllegalArgumentException.class, () -> rule.validate(ctx));
+        assertThrows(CreditLimitExceededException.class, () -> rule.validate(ctx));
     }
 
     @Test

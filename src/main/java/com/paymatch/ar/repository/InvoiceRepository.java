@@ -30,4 +30,16 @@ public interface InvoiceRepository {
 
     void updateAmountsAndStatus(Long invoiceId, BigDecimal paidAmount, BigDecimal creditedAmount,
                                 BigDecimal outstandingAmount, InvoiceStatus status);
+
+    void updateDraft(Invoice invoice);
+
+    int nextSequenceForYear(int year);
+
+    void markOverdueInvoices(java.time.LocalDate today);
+
+    List<Invoice> findByClientId(Long clientId);
+
+    BigDecimal sumBilledByClient(Long clientId);
+
+    BigDecimal sumPaidByClient(Long clientId);
 }

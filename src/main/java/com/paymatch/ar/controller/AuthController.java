@@ -6,6 +6,7 @@ import com.paymatch.ar.dto.RegisterRequest;
 import com.paymatch.ar.dto.UserResponse;
 import com.paymatch.ar.service.AuthService;
 import com.paymatch.ar.service.SessionRegistry;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -36,8 +37,13 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<UserResponse> register(@RequestBody RegisterRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
+    public ResponseEntity<UserResponse> register(
+            @RequestBody RegisterRequest request,
+            HttpServletRequest httpRequest) {
+        SessionRegistry.SessionInfo session = CurrentUser.optional(httpRequest);
+        Long actorId = session == null ? null : session.userId();
+        var actorRole = session == null ? null : session.role();
+        return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request, actorId, actorRole));
     }
 
     @PostMapping("/login")
@@ -60,8 +66,9 @@ public class AuthController {
     @PatchMapping("/users/{userId}/status")
     public ResponseEntity<Map<String, Object>> updateStatus(
             @PathVariable Long userId,
-            @RequestParam boolean active) {
-        authService.setUserActiveStatus(userId, active);
+            @RequestParam boolean active,
+            HttpServletRequest request) {
+        authService.setUserActiveStatus(userId, active, CurrentUser.require(request).userId());
         return ResponseEntity.ok(Map.of("userId", userId, "active", active));
     }
 }

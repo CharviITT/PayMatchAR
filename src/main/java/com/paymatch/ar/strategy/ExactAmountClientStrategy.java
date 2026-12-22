@@ -24,7 +24,7 @@ public class ExactAmountClientStrategy implements MatchingStrategy {
             return false;
         }
         List<Invoice> matches = context.getEligibleInvoices().stream()
-                .filter(inv -> inv.getOutstandingAmount().compareTo(context.getRemainingAmount()) == 0)
+                .filter(inv -> context.outstandingOf(inv).compareTo(context.getRemainingAmount()) == 0)
                 .toList();
 
         if (matches.size() != 1) {
@@ -32,7 +32,7 @@ public class ExactAmountClientStrategy implements MatchingStrategy {
         }
         Invoice inv = matches.get(0);
         BigDecimal allocated = context.getRemainingAmount();
-        inv.setOutstandingAmount(BigDecimal.ZERO);
+        context.clearOutstanding(inv);
         context.setRemainingAmount(BigDecimal.ZERO);
         context.getAllocations().add(new AllocationSummary(
                 inv.getInvoiceNumber(), allocated, BigDecimal.ZERO, BigDecimal.ZERO, name()));

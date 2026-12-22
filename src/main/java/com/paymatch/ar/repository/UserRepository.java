@@ -18,4 +18,6 @@ public interface UserRepository {
     List<User> findAll();
 
     void updateActiveStatus(Long userId, boolean active);
+
+    long count();
 }

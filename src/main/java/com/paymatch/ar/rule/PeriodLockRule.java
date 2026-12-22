@@ -1,5 +1,6 @@
 package com.paymatch.ar.rule;
 
+import com.paymatch.ar.exception.PeriodLockedException;
 import com.paymatch.ar.model.AccountingPeriod;
 import com.paymatch.ar.model.PeriodStatus;
 import org.springframework.stereotype.Component;
@@ -18,10 +19,10 @@ public class PeriodLockRule implements ValidationRule<AccountingPeriod> {
     @Override
     public void validate(AccountingPeriod period) {
         if (period == null) {
-            throw new IllegalArgumentException("No accounting period configured for the given date");
+            throw new PeriodLockedException("No accounting period configured for the given date");
         }
         if (period.getStatus() == PeriodStatus.CLOSED) {
-            throw new IllegalArgumentException("Accounting period " + period.getPeriodCode() + " is CLOSED");
+            throw new PeriodLockedException("Accounting period " + period.getPeriodCode() + " is CLOSED");
         }
     }
 }

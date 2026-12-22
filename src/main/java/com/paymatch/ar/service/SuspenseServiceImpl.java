@@ -33,17 +33,20 @@ public class SuspenseServiceImpl implements SuspenseService {
     private final ClientRepository clientRepository;
     private final PaymentAllocationRepository allocationRepository;
     private final AuditService auditService;
+    private final AccountingPeriodService periodService;
 
     public SuspenseServiceImpl(PaymentRepository paymentRepository,
                                InvoiceRepository invoiceRepository,
                                ClientRepository clientRepository,
                                PaymentAllocationRepository allocationRepository,
-                               AuditService auditService) {
+                               AuditService auditService,
+                               AccountingPeriodService periodService) {
         this.paymentRepository = paymentRepository;
         this.invoiceRepository = invoiceRepository;
         this.clientRepository = clientRepository;
         this.allocationRepository = allocationRepository;
         this.auditService = auditService;
+        this.periodService = periodService;
     }
 
     @Override
@@ -60,6 +63,7 @@ public class SuspenseServiceImpl implements SuspenseService {
             throw new IllegalArgumentException("At least one split allocation is required");
         }
         Payment payment = findPaymentOrThrow(paymentId);
+        periodService.requireOpenPeriodForDate(payment.getPaymentDate());
         if (payment.getUnallocatedAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Payment has no unallocated balance");
         }
@@ -123,6 +127,7 @@ public class SuspenseServiceImpl implements SuspenseService {
     @Transactional
     public PaymentResponse parkAsClientCredit(Long paymentId, Long clientId, Long userId) {
         Payment payment = findPaymentOrThrow(paymentId);
+        periodService.requireOpenPeriodForDate(payment.getPaymentDate());
         Client client = clientRepository.findById(clientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Client not found: " + clientId));
         BigDecimal amount = payment.getUnallocatedAmount();
@@ -145,6 +150,7 @@ public class SuspenseServiceImpl implements SuspenseService {
     @Transactional
     public PaymentResponse markRefunded(Long paymentId, Long userId) {
         Payment payment = findPaymentOrThrow(paymentId);
+        periodService.requireOpenPeriodForDate(payment.getPaymentDate());
         paymentRepository.updateAllocation(paymentId, payment.getAllocatedAmount(), BigDecimal.ZERO, MatchStatus.REFUNDED);
         auditService.log("PAYMENT", paymentId, "REFUNDED",
                 "Marked suspense payment as refunded", userId);
@@ -159,6 +165,7 @@ public class SuspenseServiceImpl implements SuspenseService {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Credit amount must be positive");
         }
+        periodService.requireOpenPeriodForDate(java.time.LocalDate.now());
         Client client = clientRepository.findById(clientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Client not found: " + clientId));
         if (amount.compareTo(client.getOnAccountCredit()) > 0) {

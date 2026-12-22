@@ -1,5 +1,6 @@
 package com.paymatch.ar.rule;
 
+import com.paymatch.ar.exception.CreditLimitExceededException;
 import java.math.BigDecimal;
 import org.springframework.stereotype.Component;
 
@@ -20,7 +21,7 @@ public class CreditLimitRule implements ValidationRule<CreditLimitRule.Context> 
     public void validate(Context ctx) {
         BigDecimal projected = ctx.currentExposure().add(ctx.newInvoiceAmount());
         if (projected.compareTo(ctx.creditLimit()) > 0) {
-            throw new IllegalArgumentException(
+            throw new CreditLimitExceededException(
                     "Client credit limit exceeded for " + ctx.clientCode()
                     + " (projected: " + projected + ", limit: " + ctx.creditLimit() + ")");
         }

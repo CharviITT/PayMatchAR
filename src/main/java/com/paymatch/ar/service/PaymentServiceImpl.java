@@ -2,12 +2,13 @@ package com.paymatch.ar.service;
 
 import com.paymatch.ar.dto.CsvImportSummary;
 import com.paymatch.ar.dto.PaymentResponse;
+import com.paymatch.ar.dto.ReconciliationResult;
 import com.paymatch.ar.dto.RecordPaymentRequest;
-import com.paymatch.ar.exception.DuplicateResourceException;
 import com.paymatch.ar.model.MatchStatus;
 import com.paymatch.ar.model.Payment;
 import com.paymatch.ar.model.PaymentMode;
 import com.paymatch.ar.repository.PaymentRepository;
+import com.paymatch.ar.rule.RuleEngine;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,50 +21,54 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Default implementation of {@link PaymentService} with JDBC Savepoint isolation for CSV batches.
+ * Records payments, isolates CSV rows with savepoints, and hands valid rows to auto-matching.
  */
 @Service
 public class PaymentServiceImpl implements PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final AccountingPeriodService periodService;
+    private final ReconciliationService reconciliationService;
+    private final RuleEngine ruleEngine;
+    private final AuditService auditService;
     private final TransactionTemplate transactionTemplate;
     private final int duplicateWindowHours;
 
     public PaymentServiceImpl(
             PaymentRepository paymentRepository,
             AccountingPeriodService periodService,
+            ReconciliationService reconciliationService,
+            RuleEngine ruleEngine,
+            AuditService auditService,
             PlatformTransactionManager transactionManager,
             @Value("${paymatch.rules.duplicate-window-hours:24}") int duplicateWindowHours) {
         this.paymentRepository = paymentRepository;
         this.periodService = periodService;
+        this.reconciliationService = reconciliationService;
+        this.ruleEngine = ruleEngine;
+        this.auditService = auditService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.duplicateWindowHours = duplicateWindowHours;
     }
 
     @Override
+    @Transactional
     public PaymentResponse recordPayment(RecordPaymentRequest request) {
-        validateRequest(request);
-        LocalDate paymentDate = request.paymentDate() != null ? request.paymentDate() : LocalDate.now();
-        periodService.requireOpenPeriodForDate(paymentDate);
-        checkDuplicates(request, paymentDate);
-
-        Payment payment = buildPayment(request, paymentDate);
-        return toResponse(paymentRepository.save(payment));
+        Payment saved = persistNewPayment(request);
+        reconciliationService.reconcilePayment(saved.getPaymentId(), request.createdBy());
+        return toResponse(paymentRepository.findById(saved.getPaymentId()).orElse(saved));
     }
 
     @Override
     public CsvImportSummary importCsv(InputStream csvStream, Long createdBy) {
         List<String> lines = readAllLines(csvStream);
-        int total = 0;
-        int imported = 0;
+        int[] counts = {0, 0, 0, 0, 0}; // total, matched, partial/credit, suspense, rejected
         List<String> errors = new ArrayList<>();
 
-        final int[] counts = {0, 0}; // [total, imported]
         transactionTemplate.executeWithoutResult(status -> {
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i).trim();
@@ -74,19 +79,30 @@ public class PaymentServiceImpl implements PaymentService {
                 Object savepoint = status.createSavepoint();
                 try {
                     RecordPaymentRequest req = parseCsvLine(line, createdBy);
-                    recordPayment(req);
+                    Payment saved = persistNewPayment(req);
+                    ReconciliationResult result = reconciliationService.reconcilePayment(
+                            saved.getPaymentId(), createdBy);
                     status.releaseSavepoint(savepoint);
-                    counts[1]++;
+                    tallyMatchStatus(counts, result.finalMatchStatus());
                 } catch (Exception ex) {
                     status.rollbackToSavepoint(savepoint);
+                    counts[4]++;
                     errors.add("Row " + (i + 1) + ": " + ex.getMessage());
                 }
             }
         });
 
-        total = counts[0];
-        imported = counts[1];
-        return new CsvImportSummary(total, imported, total - imported, errors);
+        return new CsvImportSummary(counts[0], counts[1], counts[2], counts[3], counts[4], errors);
+    }
+
+    private void tallyMatchStatus(int[] counts, MatchStatus status) {
+        if (status == MatchStatus.MATCHED) {
+            counts[1]++;
+        } else if (status == MatchStatus.SUSPENSE) {
+            counts[3]++;
+        } else {
+            counts[2]++;
+        }
     }
 
     @Override
@@ -94,6 +110,19 @@ public class PaymentServiceImpl implements PaymentService {
         return paymentRepository.findAll().stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    private Payment persistNewPayment(RecordPaymentRequest request) {
+        validateRequest(request);
+        LocalDate paymentDate = request.paymentDate() != null ? request.paymentDate() : LocalDate.now();
+        periodService.requireOpenPeriodForDate(paymentDate);
+        checkDuplicates(request);
+
+        Payment payment = buildPayment(request, paymentDate);
+        Payment saved = paymentRepository.save(payment);
+        auditService.log("PAYMENT", saved.getPaymentId(), "RECORD",
+                saved.getBankReference() + " amount " + saved.getAmount(), request.createdBy());
+        return saved;
     }
 
     private RecordPaymentRequest parseCsvLine(String line, Long createdBy) {
@@ -118,23 +147,20 @@ public class PaymentServiceImpl implements PaymentService {
         }
     }
 
-    private void checkDuplicates(RecordPaymentRequest request, LocalDate paymentDate) {
+    private void checkDuplicates(RecordPaymentRequest request) {
         String ref = request.bankReference().trim();
-        if (paymentRepository.findByBankReference(ref).isPresent()) {
-            throw new DuplicateResourceException("Duplicate bank reference: " + ref);
-        }
-        if (paymentRepository.existsRecentDuplicate(
-                request.clientId(), request.amount(), request.paymentMode(), duplicateWindowHours)) {
-            throw new DuplicateResourceException("Potential duplicate payment detected within "
-                    + duplicateWindowHours + "h window for client " + request.clientId());
-        }
+        boolean referenceExists = paymentRepository.findByBankReference(ref).isPresent();
+        boolean recentDuplicate = paymentRepository.existsRecentDuplicate(
+                request.clientId(), request.amount(), request.paymentMode(), duplicateWindowHours);
+        ruleEngine.assertPaymentNotDuplicate(
+                ref, request.clientId(), referenceExists, recentDuplicate, duplicateWindowHours);
     }
 
     private void validateRequest(RecordPaymentRequest request) {
         if (request == null || request.bankReference() == null || request.bankReference().isBlank()
                 || request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0
-                || request.paymentMode() == null) {
-            throw new IllegalArgumentException("Bank reference, positive amount, and payment mode are required");
+                || request.paymentMode() == null || request.createdBy() == null) {
+            throw new IllegalArgumentException("Bank reference, positive amount, payment mode, and actor are required");
         }
     }
 
@@ -151,7 +177,7 @@ public class PaymentServiceImpl implements PaymentService {
         p.setPaymentMode(request.paymentMode());
         p.setBankRemark(request.bankRemark());
         p.setMatchStatus(MatchStatus.UNMATCHED);
-        p.setCreatedBy(request.createdBy() != null ? request.createdBy() : 1L);
+        p.setCreatedBy(request.createdBy());
         return p;
     }
 

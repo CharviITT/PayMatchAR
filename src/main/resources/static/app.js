@@ -40,14 +40,6 @@ function badgeClass(status) {
 }
 
 /* Auth */
-function switchAuthTab(tab) {
-  document.getElementById('tab-login').classList.toggle('active', tab === 'login');
-  document.getElementById('tab-register').classList.toggle('active', tab === 'register');
-  document.getElementById('login-form').classList.toggle('hidden', tab !== 'login');
-  document.getElementById('register-form').classList.toggle('hidden', tab !== 'register');
-  document.getElementById('auth-feedback').classList.add('hidden');
-}
-
 async function handleLogin(e) {
   e.preventDefault();
   try {
@@ -78,16 +70,10 @@ async function handleRegister(e) {
         role: document.getElementById('reg-role').value
       })
     });
-    const fb = document.getElementById('auth-feedback');
-    fb.textContent = `Registered ${user.fullName} (${user.role}). You can now sign in.`;
-    fb.className = 'feedback ok';
-    switchAuthTab('login');
-    document.getElementById('login-email').value = user.email;
-  } catch (err) {
-    const fb = document.getElementById('auth-feedback');
-    fb.textContent = err.message;
-    fb.className = 'feedback';
-  }
+    showToast(`Registered ${user.fullName} (${user.role})`);
+    e.target.reset();
+    loadPeriodsAndStaff();
+  } catch (err) { showToast(err.message, true); }
 }
 
 function enterApp(user) {
@@ -218,7 +204,7 @@ async function handleCreatePeriod(e) {
 
 async function togglePeriod(id, action) {
   try {
-    const url = action === 'close' ? `/api/periods/${id}/close?adminUserId=${currentUser.userId}` : `/api/periods/${id}/reopen`;
+    const url = action === 'close' ? `/api/periods/${id}/close` : `/api/periods/${id}/reopen`;
     await apiFetch(url, { method: 'PATCH' });
     showToast(`Period ${action}d`);
     loadPeriodsAndStaff();
@@ -250,7 +236,20 @@ async function loadClients() {
         <td>${c.clientId}</td><td><strong>${c.clientCode}</strong></td><td>${c.name}</td>
         <td>Net-${c.paymentTermsDays}</td><td>${money(c.creditLimit)}</td>
         <td><strong>${money(c.onAccountCredit)}</strong></td>
+        <td><button class="btn-secondary btn-sm" onclick="loadClientLedger(${c.clientId})">View Ledger</button></td>
       </tr>`).join('');
+  } catch (err) { showToast(err.message, true); }
+}
+
+async function loadClientLedger(clientId) {
+  try {
+    const ledger = await apiFetch(`/api/clients/${clientId}/ledger`);
+    const box = document.getElementById('client-ledger');
+    const invoices = (ledger.openInvoices || []).map(inv =>
+      `${inv.invoiceNumber}: outstanding ${money(inv.outstandingAmount)} (${inv.status})`).join('<br>') || 'No open invoices';
+    box.innerHTML = `<strong>${ledger.clientCode} — ${ledger.name}</strong><br>
+      Billed ${money(ledger.billedTotal)} | Paid ${money(ledger.paidTotal)} | Outstanding ${money(ledger.outstandingTotal)} | Credit ${money(ledger.onAccountCredit)}<br>${invoices}`;
+    box.classList.remove('hidden');
   } catch (err) { showToast(err.message, true); }
 }
 
@@ -280,7 +279,7 @@ async function handleApplyCredit(e) {
     const cId = document.getElementById('apply-credit-client').value;
     const iId = document.getElementById('apply-credit-invoice').value;
     const amt = document.getElementById('apply-credit-amount').value;
-    await apiFetch(`/api/suspense/apply-credit?clientId=${cId}&invoiceId=${iId}&amount=${amt}&userId=${currentUser.userId}`, { method: 'POST' });
+    await apiFetch(`/api/suspense/apply-credit?clientId=${cId}&invoiceId=${iId}&amount=${amt}`, { method: 'POST' });
     showToast('On-Account Credit applied to invoice');
     loadClients();
   } catch (err) { showToast(err.message, true); }
@@ -301,7 +300,8 @@ async function loadInvoices() {
         <td><span class="badge ${badgeClass(inv.status)}">${inv.status}</span></td>
         <td><span class="badge ${badgeClass(inv.holdStatus)}">${inv.holdStatus}</span></td>
         <td>
-          ${inv.status === 'DRAFT' ? `<button class="btn-primary btn-sm" onclick="postInvoice(${inv.invoiceId})">Post</button>` : ''}
+          ${inv.status === 'DRAFT' ? `<button class="btn-primary btn-sm" onclick="postInvoice(${inv.invoiceId})">Post</button>
+            <button class="btn-secondary btn-sm" onclick="editDraft(${inv.invoiceId})">Edit</button>` : ''}
           ${inv.holdStatus !== 'ON_HOLD' && inv.status !== 'PAID'
             ? `<button class="btn-danger btn-sm" onclick="holdInvoice(${inv.invoiceId})">Hold</button>`
             : inv.holdStatus === 'ON_HOLD' ? `<button class="btn-secondary btn-sm" onclick="releaseHold(${inv.invoiceId})">Release</button>` : ''}
@@ -322,7 +322,6 @@ async function handleCreateInvoice(e) {
         invoiceDate: document.getElementById('inv-date').value,
         clientPoRef: document.getElementById('inv-po').value,
         tdsExpected: Number(document.getElementById('inv-tds').value || 0),
-        createdBy: currentUser.userId,
         postImmediately: document.getElementById('inv-post-now').checked,
         lines: [{
           description: document.getElementById('inv-desc').value,
@@ -337,6 +336,25 @@ async function handleCreateInvoice(e) {
   } catch (err) { showToast(err.message, true); }
 }
 
+async function editDraft(id) {
+  const description = prompt('Updated line description:');
+  if (!description) return;
+  const unitPrice = prompt('Updated unit price:');
+  if (!unitPrice) return;
+  try {
+    await apiFetch(`/api/invoices/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        invoiceDate: document.getElementById('inv-date').value,
+        clientPoRef: document.getElementById('inv-po').value,
+        tdsExpected: 0,
+        lines: [{ description, quantity: 1, unitPrice: Number(unitPrice), taxRate: 18 }]
+      })
+    });
+    showToast('Draft invoice updated');
+    loadInvoices();
+  } catch (err) { showToast(err.message, true); }
+}
 async function postInvoice(id) {
   try { await apiFetch(`/api/invoices/${id}/post`, { method: 'PATCH' }); showToast('Invoice posted'); loadInvoices(); }
   catch (err) { showToast(err.message, true); }
@@ -355,7 +373,7 @@ async function releaseHold(id) {
 }
 async function sendReminder(id) {
   try {
-    const r = await apiFetch(`/api/reports/invoices/${id}/reminder?userId=${currentUser.userId}`, { method: 'POST' });
+    const r = await apiFetch(`/api/reports/invoices/${id}/reminder`, { method: 'POST' });
     const box = document.getElementById('reminder-box');
     box.innerHTML = `<strong>Reminder Prepared for ${r.clientName} (${r.invoiceNumber})</strong>\n${r.message}\n\n<a href="${r.whatsappLink}" target="_blank">Open WhatsApp Share Link</a> | Email Status: ${r.channelStatus}`;
     box.classList.remove('hidden');
@@ -386,8 +404,7 @@ async function handleCreateCreditNote(e) {
       body: JSON.stringify({
         invoiceId: Number(document.getElementById('cn-invoice').value),
         amount: Number(document.getElementById('cn-amount').value),
-        reason: document.getElementById('cn-reason').value,
-        requestedBy: currentUser.userId
+        reason: document.getElementById('cn-reason').value
       })
     });
     showToast(`Credit Note ${res.creditNoteNumber}: ${res.status}`);
@@ -397,7 +414,7 @@ async function handleCreateCreditNote(e) {
 
 async function decideCreditNote(id, action) {
   try {
-    await apiFetch(`/api/credit-notes/${id}/${action}?adminUserId=${currentUser.userId}`, { method: 'PATCH' });
+    await apiFetch(`/api/credit-notes/${id}/${action}`, { method: 'PATCH' });
     showToast(`Credit Note ${action}d`);
     loadCreditNotes();
   } catch (err) { showToast(err.message, true); }
@@ -433,11 +450,10 @@ async function handleRecordPayment(e) {
         tdsDeducted: Number(document.getElementById('pay-tds').value || 0),
         discountTaken: 0,
         paymentMode: document.getElementById('pay-mode').value,
-        bankRemark: document.getElementById('pay-remark').value,
-        createdBy: currentUser.userId
+        bankRemark: document.getElementById('pay-remark').value
       })
     });
-    showToast('Payment recorded');
+    showToast('Payment recorded and auto-matched');
     loadPayments();
   } catch (err) { showToast(err.message, true); }
 }
@@ -448,11 +464,10 @@ async function handleCsvImport(e) {
   if (!file) return;
   const fd = new FormData();
   fd.append('file', file);
-  fd.append('createdBy', currentUser.userId);
   try {
     const summary = await apiFetch('/api/payments/import-csv', { method: 'POST', body: fd });
     const box = document.getElementById('csv-result');
-    box.textContent = `Total: ${summary.totalRows} | Imported: ${summary.importedCount} | Rejected: ${summary.rejectedCount}` +
+    box.textContent = `Total: ${summary.totalRows} | Matched: ${summary.autoMatched} | Partial/Credit: ${summary.partialOrCredit} | Suspense: ${summary.routedToSuspense} | Rejected: ${summary.rejectedDuplicateOrInvalid}` +
       (summary.errors.length ? '\n' + summary.errors.join('\n') : '');
     box.classList.remove('hidden');
     loadPayments();
@@ -461,7 +476,7 @@ async function handleCsvImport(e) {
 
 async function runAutoMatch(paymentId) {
   try {
-    const res = await apiFetch(`/api/reconciliation/payments/${paymentId}?userId=${currentUser.userId}`, { method: 'POST' });
+    const res = await apiFetch(`/api/reconciliation/payments/${paymentId}`, { method: 'POST' });
     const box = document.getElementById('match-result');
     box.textContent = JSON.stringify(res, null, 2);
     box.classList.remove('hidden');
@@ -515,7 +530,6 @@ async function handleManualSplit(e) {
     await apiFetch(`/api/suspense/${selectedSuspensePaymentId}/split`, {
       method: 'POST',
       body: JSON.stringify({
-        userId: currentUser.userId,
         allocations: [{
           invoiceId: Number(document.getElementById('split-invoice-id').value),
           amount: Number(document.getElementById('split-amount').value)
@@ -532,7 +546,7 @@ async function handleParkCredit() {
   const clientId = document.getElementById('park-client-id').value;
   if (!clientId) return showToast('Enter a Client ID first', true);
   try {
-    await apiFetch(`/api/suspense/${selectedSuspensePaymentId}/park-credit?clientId=${clientId}&userId=${currentUser.userId}`, { method: 'PATCH' });
+    await apiFetch(`/api/suspense/${selectedSuspensePaymentId}/park-credit?clientId=${clientId}`, { method: 'PATCH' });
     showToast('Parked to client On-Account Credit');
     loadSuspense();
   } catch (err) { showToast(err.message, true); }
@@ -540,7 +554,7 @@ async function handleParkCredit() {
 
 async function handleRefund() {
   try {
-    await apiFetch(`/api/suspense/${selectedSuspensePaymentId}/refund?userId=${currentUser.userId}`, { method: 'PATCH' });
+    await apiFetch(`/api/suspense/${selectedSuspensePaymentId}/refund`, { method: 'PATCH' });
     showToast('Marked as refunded');
     loadSuspense();
   } catch (err) { showToast(err.message, true); }

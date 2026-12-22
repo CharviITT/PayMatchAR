@@ -186,6 +186,74 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
         jdbcOperations.update(sql, paidAmount, creditedAmount, outstandingAmount, status.name(), invoiceId);
     }
 
+    @Override
+    public void updateDraft(Invoice invoice) {
+        jdbcOperations.update(
+                "UPDATE invoices SET invoice_date = ?, due_date = ?, client_po_ref = ?, subtotal = ?, tax_total = ?, "
+                        + "tds_expected = ?, total_amount = ?, outstanding_amount = ?, period_id = ? WHERE invoice_id = ? AND status = 'DRAFT'",
+                Date.valueOf(invoice.getInvoiceDate()),
+                Date.valueOf(invoice.getDueDate()),
+                invoice.getClientPoRef(),
+                invoice.getSubtotal(),
+                invoice.getTaxTotal(),
+                invoice.getTdsExpected(),
+                invoice.getTotalAmount(),
+                invoice.getOutstandingAmount(),
+                invoice.getPeriodId(),
+                invoice.getInvoiceId());
+        jdbcOperations.update("DELETE FROM invoice_lines WHERE invoice_id = ?", invoice.getInvoiceId());
+        saveLines(invoice);
+    }
+
+    @Override
+    public int nextSequenceForYear(int year) {
+        String prefix = "INV-" + year + "-";
+        List<String> numbers = jdbcOperations.query(
+                "SELECT invoice_number FROM invoices WHERE invoice_number LIKE ?",
+                (rs, rowNum) -> rs.getString("invoice_number"),
+                prefix + "%");
+        int max = 0;
+        for (String number : numbers) {
+            String suffix = number.substring(prefix.length());
+            if (suffix.chars().allMatch(Character::isDigit)) {
+                max = Math.max(max, Integer.parseInt(suffix));
+            }
+        }
+        return max + 1;
+    }
+
+    @Override
+    public void markOverdueInvoices(java.time.LocalDate today) {
+        jdbcOperations.update(
+                "UPDATE invoices SET status = 'OVERDUE' WHERE status IN ('POSTED', 'PARTIAL') "
+                        + "AND due_date < ? AND outstanding_amount > 0",
+                Date.valueOf(today));
+    }
+
+    @Override
+    public List<Invoice> findByClientId(Long clientId) {
+        List<Invoice> invoices = jdbcOperations.query(
+                BASE_SELECT + "WHERE client_id = ? ORDER BY invoice_id DESC", INVOICE_ROW_MAPPER, clientId);
+        invoices.forEach(this::attachLines);
+        return invoices;
+    }
+
+    @Override
+    public BigDecimal sumBilledByClient(Long clientId) {
+        BigDecimal result = jdbcOperations.queryForObject(
+                "SELECT COALESCE(SUM(total_amount), 0.00) FROM invoices WHERE client_id = ? AND status <> 'DRAFT' AND status <> 'CANCELLED'",
+                BigDecimal.class, clientId);
+        return result != null ? result : BigDecimal.ZERO;
+    }
+
+    @Override
+    public BigDecimal sumPaidByClient(Long clientId) {
+        BigDecimal result = jdbcOperations.queryForObject(
+                "SELECT COALESCE(SUM(paid_amount), 0.00) FROM invoices WHERE client_id = ? AND status <> 'DRAFT' AND status <> 'CANCELLED'",
+                BigDecimal.class, clientId);
+        return result != null ? result : BigDecimal.ZERO;
+    }
+
     private void attachLines(Invoice invoice) {
         String sql = "SELECT line_id, invoice_id, description, quantity, unit_price, tax_rate, line_total "
                 + "FROM invoice_lines WHERE invoice_id = ? ORDER BY line_id ASC";

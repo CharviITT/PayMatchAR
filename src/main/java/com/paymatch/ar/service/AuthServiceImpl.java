@@ -4,16 +4,18 @@ import com.paymatch.ar.dto.AuthResponse;
 import com.paymatch.ar.dto.LoginRequest;
 import com.paymatch.ar.dto.RegisterRequest;
 import com.paymatch.ar.dto.UserResponse;
+import com.paymatch.ar.exception.AccessDeniedException;
 import com.paymatch.ar.exception.AuthenticationException;
 import com.paymatch.ar.exception.DuplicateResourceException;
 import com.paymatch.ar.exception.ResourceNotFoundException;
+import com.paymatch.ar.model.Role;
 import com.paymatch.ar.model.User;
 import com.paymatch.ar.repository.UserRepository;
 import java.util.List;
 import org.springframework.stereotype.Service;
 
 /**
- * Default implementation of {@link AuthService}.
+ * Staff authentication, bootstrap registration, and account activation.
  */
 @Service
 public class AuthServiceImpl implements AuthService {
@@ -21,20 +23,30 @@ public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
     private final PasswordHasher passwordHasher;
     private final SessionRegistry sessionRegistry;
+    private final AuditService auditService;
 
     public AuthServiceImpl(UserRepository userRepository,
                            PasswordHasher passwordHasher,
-                           SessionRegistry sessionRegistry) {
+                           SessionRegistry sessionRegistry,
+                           AuditService auditService) {
         this.userRepository = userRepository;
         this.passwordHasher = passwordHasher;
         this.sessionRegistry = sessionRegistry;
+        this.auditService = auditService;
     }
 
     @Override
-    public UserResponse register(RegisterRequest request) {
+    public UserResponse register(RegisterRequest request, Long actorUserId, Role actorRole) {
         validateRegisterRequest(request);
-        String normalizedEmail = request.email().trim().toLowerCase();
+        boolean bootstrap = userRepository.count() == 0;
+        if (!bootstrap && actorRole != Role.FINANCE_ADMIN) {
+            throw new AccessDeniedException("Only a Finance Admin can register staff after bootstrap");
+        }
+        if (bootstrap && request.role() != Role.FINANCE_ADMIN) {
+            throw new AccessDeniedException("The first account must be a FINANCE_ADMIN");
+        }
 
+        String normalizedEmail = request.email().trim().toLowerCase();
         if (userRepository.findByEmail(normalizedEmail).isPresent()) {
             throw new DuplicateResourceException("User with email already exists: " + normalizedEmail);
         }
@@ -47,6 +59,8 @@ public class AuthServiceImpl implements AuthService {
         user.setActive(true);
 
         User saved = userRepository.save(user);
+        auditService.log("USER", saved.getUserId(), "REGISTER",
+                "Registered " + saved.getEmail() + " as " + saved.getRole(), actorUserId);
         return toUserResponse(saved);
     }
 
@@ -69,6 +83,7 @@ public class AuthServiceImpl implements AuthService {
 
         String token = sessionRegistry.createSession(
                 user.getUserId(), user.getFullName(), user.getEmail(), user.getRole());
+        auditService.log("USER", user.getUserId(), "LOGIN", "Authenticated " + user.getEmail(), user.getUserId());
 
         return new AuthResponse(
                 user.getUserId(),
@@ -88,10 +103,12 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    public void setUserActiveStatus(Long userId, boolean active) {
+    public void setUserActiveStatus(Long userId, boolean active, Long actorUserId) {
         userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userId));
         userRepository.updateActiveStatus(userId, active);
+        auditService.log("USER", userId, active ? "ACTIVATE" : "DEACTIVATE",
+                "Set active=" + active, actorUserId);
     }
 
     private void validateRegisterRequest(RegisterRequest request) {

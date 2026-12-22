@@ -70,7 +70,24 @@ public class GroqAdapter implements IAIService {
 
     @Override
     public List<MatchCandidate> suggestMatches(Payment payment, List<Invoice> openInvoices, List<Client> clients) {
-        return fallback.suggestMatches(payment, openInvoices, clients);
+        List<MatchCandidate> ranked = new java.util.ArrayList<>(fallback.suggestMatches(payment, openInvoices, clients));
+        if (apiKey.isBlank() || ranked.isEmpty()) {
+            return ranked;
+        }
+        try {
+            String prompt = "You are an AR match advisor. Payment remark: " + payment.getBankRemark()
+                    + ". Amount: " + payment.getUnallocatedAmount()
+                    + ". Top candidate: " + ranked.get(0).invoiceNumber()
+                    + ". Reply with one short sentence explaining why this invoice is or is not a good match.";
+            String reason = callGroq(prompt);
+            MatchCandidate first = ranked.get(0);
+            ranked.set(0, new MatchCandidate(
+                    first.invoiceId(), first.invoiceNumber(), first.clientId(),
+                    first.outstandingAmount(), first.confidencePercent(), reason));
+            return ranked;
+        } catch (Exception ex) {
+            return ranked;
+        }
     }
 
     @Override

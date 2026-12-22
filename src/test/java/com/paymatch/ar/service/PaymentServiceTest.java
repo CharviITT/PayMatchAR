@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.paymatch.ar.dto.CsvImportSummary;
 import com.paymatch.ar.dto.PaymentResponse;
+import com.paymatch.ar.dto.ReconciliationResult;
 import com.paymatch.ar.dto.RecordPaymentRequest;
 import com.paymatch.ar.exception.DuplicateResourceException;
 import com.paymatch.ar.model.AccountingPeriod;
@@ -16,10 +17,17 @@ import com.paymatch.ar.model.Payment;
 import com.paymatch.ar.model.PaymentMode;
 import com.paymatch.ar.model.PeriodStatus;
 import com.paymatch.ar.repository.PaymentRepository;
+import com.paymatch.ar.rule.CreditLimitRule;
+import com.paymatch.ar.rule.DuplicatePaymentRule;
+import com.paymatch.ar.rule.HoldExclusionRule;
+import com.paymatch.ar.rule.PeriodLockRule;
+import com.paymatch.ar.rule.RuleEngine;
+import com.paymatch.ar.rule.ToleranceRule;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +39,7 @@ class PaymentServiceTest {
 
     private PaymentRepository paymentRepository;
     private AccountingPeriodService periodService;
+    private ReconciliationService reconciliationService;
     private PlatformTransactionManager txManager;
     private PaymentService paymentService;
 
@@ -38,6 +47,7 @@ class PaymentServiceTest {
     void setUp() {
         paymentRepository = mock(PaymentRepository.class);
         periodService = mock(AccountingPeriodService.class);
+        reconciliationService = mock(ReconciliationService.class);
         txManager = mock(PlatformTransactionManager.class);
         TransactionStatus txStatus = new SimpleTransactionStatus() {
             @Override
@@ -51,17 +61,33 @@ class PaymentServiceTest {
         when(periodService.requireOpenPeriodForDate(any())).thenReturn(
                 new AccountingPeriod(2L, "2026-12", LocalDate.of(2026, 12, 1),
                         LocalDate.of(2026, 12, 31), PeriodStatus.OPEN, null, null));
-        paymentService = new PaymentServiceImpl(paymentRepository, periodService, txManager, 24);
+        RuleEngine ruleEngine = new RuleEngine(
+                new PeriodLockRule(), new CreditLimitRule(), new DuplicatePaymentRule(),
+                new ToleranceRule(new BigDecimal("10.00")), new HoldExclusionRule());
+        paymentService = new PaymentServiceImpl(
+                paymentRepository, periodService, reconciliationService, ruleEngine,
+                mock(AuditService.class), txManager, 24);
     }
 
     @Test
-    void recordPaymentSavesUnmatchedPayment() {
+    void recordPaymentSavesAndReconciles() {
         when(paymentRepository.findByBankReference("NEFT-100")).thenReturn(Optional.empty());
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> {
             Payment p = inv.getArgument(0);
             p.setPaymentId(50L);
             return p;
         });
+        when(reconciliationService.reconcilePayment(50L, 2L)).thenReturn(
+                new ReconciliationResult(50L, "NEFT-100", List.of(), List.of(), BigDecimal.ZERO, MatchStatus.MATCHED));
+        Payment matched = new Payment();
+        matched.setPaymentId(50L);
+        matched.setBankReference("NEFT-100");
+        matched.setMatchStatus(MatchStatus.MATCHED);
+        matched.setAmount(new BigDecimal("5000.00"));
+        matched.setAllocatedAmount(new BigDecimal("5000.00"));
+        matched.setUnallocatedAmount(BigDecimal.ZERO);
+        matched.setPaymentMode(PaymentMode.NEFT);
+        when(paymentRepository.findById(50L)).thenReturn(Optional.of(matched));
 
         PaymentResponse response = paymentService.recordPayment(new RecordPaymentRequest(
                 "NEFT-100", 101L, LocalDate.of(2026, 12, 10),
@@ -69,7 +95,7 @@ class PaymentServiceTest {
                 PaymentMode.NEFT, "INV-2026-0104", 2L));
 
         assertEquals(50L, response.paymentId());
-        assertEquals(MatchStatus.UNMATCHED, response.matchStatus());
+        assertEquals(MatchStatus.MATCHED, response.matchStatus());
     }
 
     @Test
@@ -91,13 +117,19 @@ class PaymentServiceTest {
         when(paymentRepository.findByBankReference("NEFT-201"))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(new Payment()));
-        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> {
+            Payment p = inv.getArgument(0);
+            p.setPaymentId(77L);
+            return p;
+        });
+        when(reconciliationService.reconcilePayment(77L, 2L)).thenReturn(
+                new ReconciliationResult(77L, "NEFT-201", List.of(), List.of(), BigDecimal.ZERO, MatchStatus.MATCHED));
 
         CsvImportSummary summary = paymentService.importCsv(
                 new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)), 2L);
 
         assertEquals(2, summary.totalRows());
-        assertEquals(1, summary.importedCount());
-        assertEquals(1, summary.rejectedCount());
+        assertEquals(1, summary.autoMatched());
+        assertEquals(1, summary.rejectedDuplicateOrInvalid());
     }
 }
