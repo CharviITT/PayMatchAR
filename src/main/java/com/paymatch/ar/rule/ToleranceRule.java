@@ -1,7 +1,7 @@
 package com.paymatch.ar.rule;
 
+import com.paymatch.ar.service.SettingsService;
 import java.math.BigDecimal;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
@@ -10,18 +10,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class ToleranceRule {
 
-    private final BigDecimal maxTolerance;
+    private final SettingsService settingsService;
 
-    public ToleranceRule(@Value("${paymatch.rules.tolerance-amount:10.00}") BigDecimal maxTolerance) {
-        this.maxTolerance = maxTolerance;
+    public ToleranceRule(SettingsService settingsService) {
+        this.settingsService = settingsService;
     }
 
     public boolean isWithinTolerance(BigDecimal invoiceOutstanding, BigDecimal effectivePayment) {
         BigDecimal difference = invoiceOutstanding.subtract(effectivePayment);
-        return difference.compareTo(BigDecimal.ZERO) >= 0 && difference.compareTo(maxTolerance) <= 0;
+        return difference.compareTo(BigDecimal.ZERO) >= 0 && difference.compareTo(getMaxTolerance()) <= 0;
     }
 
     public BigDecimal getMaxTolerance() {
-        return maxTolerance;
+        return settingsService.getToleranceAmount();
     }
 }

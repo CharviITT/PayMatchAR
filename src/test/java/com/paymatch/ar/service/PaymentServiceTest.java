@@ -14,7 +14,6 @@ import com.paymatch.ar.exception.DuplicateResourceException;
 import com.paymatch.ar.model.AccountingPeriod;
 import com.paymatch.ar.model.MatchStatus;
 import com.paymatch.ar.model.Payment;
-import com.paymatch.ar.model.PaymentMode;
 import com.paymatch.ar.model.PeriodStatus;
 import com.paymatch.ar.repository.PaymentRepository;
 import com.paymatch.ar.rule.CreditLimitRule;
@@ -63,10 +62,10 @@ class PaymentServiceTest {
                         LocalDate.of(2026, 12, 31), PeriodStatus.OPEN, null, null));
         RuleEngine ruleEngine = new RuleEngine(
                 new PeriodLockRule(), new CreditLimitRule(), new DuplicatePaymentRule(),
-                new ToleranceRule(new BigDecimal("10.00")), new HoldExclusionRule());
+                new ToleranceRule(TestSettings.defaults()), new HoldExclusionRule());
         paymentService = new PaymentServiceImpl(
                 paymentRepository, periodService, reconciliationService, ruleEngine,
-                mock(AuditService.class), txManager, 24);
+                mock(AuditService.class), TestSettings.defaults(), txManager);
     }
 
     @Test
@@ -86,13 +85,13 @@ class PaymentServiceTest {
         matched.setAmount(new BigDecimal("5000.00"));
         matched.setAllocatedAmount(new BigDecimal("5000.00"));
         matched.setUnallocatedAmount(BigDecimal.ZERO);
-        matched.setPaymentMode(PaymentMode.NEFT);
+        matched.setPaymentMode("NEFT");
         when(paymentRepository.findById(50L)).thenReturn(Optional.of(matched));
 
         PaymentResponse response = paymentService.recordPayment(new RecordPaymentRequest(
                 "NEFT-100", 101L, LocalDate.of(2026, 12, 10),
                 new BigDecimal("5000.00"), BigDecimal.ZERO, BigDecimal.ZERO,
-                PaymentMode.NEFT, "INV-2026-0104", 2L));
+                "NEFT", "INV-2026-0104", 2L));
 
         assertEquals(50L, response.paymentId());
         assertEquals(MatchStatus.MATCHED, response.matchStatus());
@@ -105,7 +104,7 @@ class PaymentServiceTest {
         assertThrows(DuplicateResourceException.class, () -> paymentService.recordPayment(new RecordPaymentRequest(
                 "NEFT-100", 101L, LocalDate.of(2026, 12, 10),
                 new BigDecimal("5000.00"), BigDecimal.ZERO, BigDecimal.ZERO,
-                PaymentMode.NEFT, "remark", 2L)));
+                "NEFT", "remark", 2L)));
     }
 
     @Test

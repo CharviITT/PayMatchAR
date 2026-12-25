@@ -45,6 +45,7 @@ public class ReportServiceImpl implements ReportService {
     private final List<INotificationService> notificationServices;
     private final WhatsAppNotificationService whatsAppService;
     private final AuditService auditService;
+    private final SettingsService settingsService;
 
     public ReportServiceImpl(InvoiceRepository invoiceRepository,
                              PaymentRepository paymentRepository,
@@ -54,7 +55,8 @@ public class ReportServiceImpl implements ReportService {
                              IAIService aiService,
                              List<INotificationService> notificationServices,
                              WhatsAppNotificationService whatsAppService,
-                             AuditService auditService) {
+                             AuditService auditService,
+                             SettingsService settingsService) {
         this.invoiceRepository = invoiceRepository;
         this.paymentRepository = paymentRepository;
         this.creditNoteRepository = creditNoteRepository;
@@ -64,6 +66,7 @@ public class ReportServiceImpl implements ReportService {
         this.notificationServices = notificationServices;
         this.whatsAppService = whatsAppService;
         this.auditService = auditService;
+        this.settingsService = settingsService;
     }
 
     @Override
@@ -71,10 +74,12 @@ public class ReportServiceImpl implements ReportService {
         invoiceRepository.markOverdueInvoices(LocalDate.now());
         LocalDate today = LocalDate.now();
         Map<String, BigDecimal> bucketTotals = new LinkedHashMap<>();
+        int bucket1 = settingsService.getAgingBucket1Days();
+        int bucket2 = settingsService.getAgingBucket2Days();
         bucketTotals.put("CURRENT", BigDecimal.ZERO);
-        bucketTotals.put("1_30_DAYS", BigDecimal.ZERO);
-        bucketTotals.put("31_60_DAYS", BigDecimal.ZERO);
-        bucketTotals.put("60_PLUS_DAYS", BigDecimal.ZERO);
+        bucketTotals.put("1_" + bucket1 + "_DAYS", BigDecimal.ZERO);
+        bucketTotals.put((bucket1 + 1) + "_" + bucket2 + "_DAYS", BigDecimal.ZERO);
+        bucketTotals.put(bucket2 + "_PLUS_DAYS", BigDecimal.ZERO);
 
         List<AgingInvoiceItem> items = new ArrayList<>();
         BigDecimal totalOutstanding = BigDecimal.ZERO;
@@ -191,13 +196,15 @@ public class ReportServiceImpl implements ReportService {
     }
 
     private String resolveBucket(long overdueDays) {
+        int bucket1 = settingsService.getAgingBucket1Days();
+        int bucket2 = settingsService.getAgingBucket2Days();
         if (overdueDays == 0) {
             return "CURRENT";
-        } else if (overdueDays <= 30) {
-            return "1_30_DAYS";
-        } else if (overdueDays <= 60) {
-            return "31_60_DAYS";
+        } else if (overdueDays <= bucket1) {
+            return "1_" + bucket1 + "_DAYS";
+        } else if (overdueDays <= bucket2) {
+            return (bucket1 + 1) + "_" + bucket2 + "_DAYS";
         }
-        return "60_PLUS_DAYS";
+        return bucket2 + "_PLUS_DAYS";
     }
 }

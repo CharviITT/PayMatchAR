@@ -6,6 +6,7 @@ import com.paymatch.ar.dto.RemarkParseResult;
 import com.paymatch.ar.model.Client;
 import com.paymatch.ar.model.Invoice;
 import com.paymatch.ar.model.Payment;
+import com.paymatch.ar.service.SettingsService;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,9 +23,14 @@ import org.springframework.stereotype.Component;
 @Component("ruleBasedFallbackAdapter")
 public class RuleBasedFallbackAdapter implements IAIService {
 
-    private static final Pattern FULL_INV_PATTERN = Pattern.compile("INV-\\d{4}-[A-Z0-9]+", Pattern.CASE_INSENSITIVE);
-    private static final Pattern SHORT_INV_PATTERN = Pattern.compile("\\binv[-_\\s]?(\\d{3,6})\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FULL_INV_PATTERN = Pattern.compile("[A-Z]{2,10}-\\d{4}-[A-Z0-9]+", Pattern.CASE_INSENSITIVE);
     private static final Pattern TDS_PATTERN = Pattern.compile("(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%?\\s*tds|tds\\s*(\\d{1,2}(?:\\.\\d{1,2})?)%?", Pattern.CASE_INSENSITIVE);
+
+    private final SettingsService settingsService;
+
+    public RuleBasedFallbackAdapter(SettingsService settingsService) {
+        this.settingsService = settingsService;
+    }
 
     @Override
     public String providerName() {
@@ -122,9 +128,11 @@ public class RuleBasedFallbackAdapter implements IAIService {
                 : "due on " + invoice.getDueDate();
 
         return String.format(
-                "Hello %s,%n%n[%s] This is a reminder that invoice %s for ₹%s is %s. "
+                "Hello %s,%n%n[%s] This is a reminder that invoice %s for %s%s is %s. "
                 + "Please arrange payment at your earliest convenience and include the invoice number in the bank remark.%n%nThank you,%nPayMatch AR Finance Team",
-                client.getName(), tone, invoice.getInvoiceNumber(), invoice.getOutstandingAmount().toPlainString(), duePhrase);
+                client.getName(), tone, invoice.getInvoiceNumber(),
+                settingsService.getSettings().currencySymbol(),
+                invoice.getOutstandingAmount().toPlainString(), duePhrase);
     }
 
     private List<String> extractInvoiceRefs(String remark) {
@@ -136,9 +144,12 @@ public class RuleBasedFallbackAdapter implements IAIService {
                 refs.add(value);
             }
         }
-        Matcher shortMatcher = SHORT_INV_PATTERN.matcher(remark);
+        String prefix = settingsService.getInvoiceNumberPrefix();
+        Pattern shortPattern = Pattern.compile(
+                "\\b" + Pattern.quote(prefix) + "[-_\\s]?(\\d{3,6})\\b", Pattern.CASE_INSENSITIVE);
+        Matcher shortMatcher = shortPattern.matcher(remark);
         while (shortMatcher.find()) {
-            String value = "INV-" + shortMatcher.group(1);
+            String value = prefix.toUpperCase() + "-" + shortMatcher.group(1);
             if (!refs.contains(value)) {
                 refs.add(value);
             }

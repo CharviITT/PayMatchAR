@@ -14,7 +14,6 @@ import com.paymatch.ar.model.Invoice;
 import com.paymatch.ar.model.InvoiceStatus;
 import com.paymatch.ar.model.MatchStatus;
 import com.paymatch.ar.model.Payment;
-import com.paymatch.ar.model.PaymentMode;
 import com.paymatch.ar.model.PeriodStatus;
 import com.paymatch.ar.repository.ClientRepository;
 import com.paymatch.ar.repository.InvoiceRepository;
@@ -55,7 +54,7 @@ class ReconciliationServiceTest {
         allocationRepository = mock(PaymentAllocationRepository.class);
         periodService = mock(AccountingPeriodService.class);
         HoldExclusionRule holdExclusionRule = new HoldExclusionRule();
-        ToleranceRule toleranceRule = new ToleranceRule(new BigDecimal("10.00"));
+        ToleranceRule toleranceRule = new ToleranceRule(TestSettings.defaults());
         RuleEngine ruleEngine = new RuleEngine(
                 new PeriodLockRule(), new CreditLimitRule(), new DuplicatePaymentRule(),
                 toleranceRule, holdExclusionRule);
@@ -89,7 +88,7 @@ class ReconciliationServiceTest {
         payment.setUnallocatedAmount(new BigDecimal("27500.00"));
         payment.setTdsDeducted(BigDecimal.ZERO);
         payment.setDiscountTaken(BigDecimal.ZERO);
-        payment.setPaymentMode(PaymentMode.NEFT);
+        payment.setPaymentMode("NEFT");
         payment.setBankRemark("Lump sum");
 
         Invoice inv1 = buildInvoice(1L, "INV-2026-0101", "10000.00", HoldStatus.NONE);
@@ -125,7 +124,7 @@ class ReconciliationServiceTest {
         payment.setUnallocatedAmount(new BigDecimal("5000.00"));
         payment.setTdsDeducted(BigDecimal.ZERO);
         payment.setDiscountTaken(BigDecimal.ZERO);
-        payment.setPaymentMode(PaymentMode.IMPS);
+        payment.setPaymentMode("IMPS");
         payment.setBankRemark("Unknown");
 
         when(paymentRepository.findById(510L)).thenReturn(Optional.of(payment));

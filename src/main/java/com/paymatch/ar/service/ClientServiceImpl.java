@@ -21,22 +21,22 @@ import org.springframework.stereotype.Service;
 @Service
 public class ClientServiceImpl implements ClientService {
 
-    private static final int DEFAULT_PAYMENT_TERMS_DAYS = 30;
-    private static final BigDecimal DEFAULT_CREDIT_LIMIT = new BigDecimal("100000.00");
-
     private final ClientRepository clientRepository;
     private final InvoiceRepository invoiceRepository;
     private final InvoiceService invoiceService;
     private final AuditService auditService;
+    private final SettingsService settingsService;
 
     public ClientServiceImpl(ClientRepository clientRepository,
                              InvoiceRepository invoiceRepository,
                              InvoiceService invoiceService,
-                             AuditService auditService) {
+                             AuditService auditService,
+                             SettingsService settingsService) {
         this.clientRepository = clientRepository;
         this.invoiceRepository = invoiceRepository;
         this.invoiceService = invoiceService;
         this.auditService = auditService;
+        this.settingsService = settingsService;
     }
 
     @Override
@@ -52,10 +52,10 @@ public class ClientServiceImpl implements ClientService {
 
         int terms = request.paymentTermsDays() != null && request.paymentTermsDays() > 0
                 ? request.paymentTermsDays()
-                : DEFAULT_PAYMENT_TERMS_DAYS;
+                : settingsService.getDefaultPaymentTermsDays();
         BigDecimal creditLimit = request.creditLimit() != null && request.creditLimit().compareTo(BigDecimal.ZERO) >= 0
                 ? request.creditLimit()
-                : DEFAULT_CREDIT_LIMIT;
+                : settingsService.getDefaultCreditLimit();
 
         Client client = new Client();
         client.setClientCode(normalizedCode);

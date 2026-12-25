@@ -4,9 +4,9 @@ import com.paymatch.ar.dto.CsvImportSummary;
 import com.paymatch.ar.dto.PaymentResponse;
 import com.paymatch.ar.dto.ReconciliationResult;
 import com.paymatch.ar.dto.RecordPaymentRequest;
+import com.paymatch.ar.exception.BusinessRuleException;
 import com.paymatch.ar.model.MatchStatus;
 import com.paymatch.ar.model.Payment;
-import com.paymatch.ar.model.PaymentMode;
 import com.paymatch.ar.repository.PaymentRepository;
 import com.paymatch.ar.rule.RuleEngine;
 import java.io.BufferedReader;
@@ -18,7 +18,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,8 +34,8 @@ public class PaymentServiceImpl implements PaymentService {
     private final ReconciliationService reconciliationService;
     private final RuleEngine ruleEngine;
     private final AuditService auditService;
+    private final SettingsService settingsService;
     private final TransactionTemplate transactionTemplate;
-    private final int duplicateWindowHours;
 
     public PaymentServiceImpl(
             PaymentRepository paymentRepository,
@@ -44,15 +43,15 @@ public class PaymentServiceImpl implements PaymentService {
             ReconciliationService reconciliationService,
             RuleEngine ruleEngine,
             AuditService auditService,
-            PlatformTransactionManager transactionManager,
-            @Value("${paymatch.rules.duplicate-window-hours:24}") int duplicateWindowHours) {
+            SettingsService settingsService,
+            PlatformTransactionManager transactionManager) {
         this.paymentRepository = paymentRepository;
         this.periodService = periodService;
         this.reconciliationService = reconciliationService;
         this.ruleEngine = ruleEngine;
         this.auditService = auditService;
+        this.settingsService = settingsService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
-        this.duplicateWindowHours = duplicateWindowHours;
     }
 
     @Override
@@ -134,7 +133,7 @@ public class PaymentServiceImpl implements PaymentService {
         Long clientId = cols[1].trim().isEmpty() ? null : Long.parseLong(cols[1].trim());
         LocalDate date = LocalDate.parse(cols[2].trim());
         BigDecimal amount = new BigDecimal(cols[3].trim());
-        PaymentMode mode = PaymentMode.valueOf(cols[4].trim().toUpperCase());
+        String mode = cols[4].trim().toUpperCase();
         String remark = cols[5].trim();
         return new RecordPaymentRequest(bankRef, clientId, date, amount, BigDecimal.ZERO, BigDecimal.ZERO, mode, remark, createdBy);
     }
@@ -149,18 +148,22 @@ public class PaymentServiceImpl implements PaymentService {
 
     private void checkDuplicates(RecordPaymentRequest request) {
         String ref = request.bankReference().trim();
+        int windowHours = settingsService.getDuplicateWindowHours();
         boolean referenceExists = paymentRepository.findByBankReference(ref).isPresent();
         boolean recentDuplicate = paymentRepository.existsRecentDuplicate(
-                request.clientId(), request.amount(), request.paymentMode(), duplicateWindowHours);
+                request.clientId(), request.amount(), request.paymentMode(), windowHours);
         ruleEngine.assertPaymentNotDuplicate(
-                ref, request.clientId(), referenceExists, recentDuplicate, duplicateWindowHours);
+                ref, request.clientId(), referenceExists, recentDuplicate, windowHours);
     }
 
     private void validateRequest(RecordPaymentRequest request) {
         if (request == null || request.bankReference() == null || request.bankReference().isBlank()
                 || request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0
-                || request.paymentMode() == null || request.createdBy() == null) {
+                || request.paymentMode() == null || request.paymentMode().isBlank() || request.createdBy() == null) {
             throw new IllegalArgumentException("Bank reference, positive amount, payment mode, and actor are required");
+        }
+        if (!settingsService.isActiveLookup("PAYMENT_MODE", request.paymentMode())) {
+            throw new BusinessRuleException("Unsupported payment mode: " + request.paymentMode());
         }
     }
 
@@ -174,7 +177,7 @@ public class PaymentServiceImpl implements PaymentService {
         p.setUnallocatedAmount(request.amount());
         p.setTdsDeducted(request.tdsDeducted() != null ? request.tdsDeducted() : BigDecimal.ZERO);
         p.setDiscountTaken(request.discountTaken() != null ? request.discountTaken() : BigDecimal.ZERO);
-        p.setPaymentMode(request.paymentMode());
+        p.setPaymentMode(request.paymentMode().trim().toUpperCase());
         p.setBankRemark(request.bankRemark());
         p.setMatchStatus(MatchStatus.UNMATCHED);
         p.setCreatedBy(request.createdBy());

@@ -1,10 +1,44 @@
 const API = '';
 let currentUser = null;
 let selectedSuspensePaymentId = null;
+let pendingHoldInvoiceId = null;
+let dashboardTimer = null;
+let meta = { settings: {}, lookups: {} };
+let cache = { clients: [], invoices: [], users: [] };
+
+function settings() {
+  return meta.settings || {};
+}
+
+function lookups(type) {
+  return (meta.lookups && meta.lookups[type]) || [];
+}
 
 function money(val) {
   const n = Number(val || 0);
-  return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const locale = settings().currencyLocale || 'en-IN';
+  const symbol = settings().currencySymbol || '';
+  return symbol + n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function clientName(clientId) {
+  const client = cache.clients.find(c => c.clientId === clientId);
+  return client ? `${client.clientCode} - ${client.name}` : (clientId ? `#${clientId}` : 'Unknown');
+}
+
+function invoiceLabel(invoiceId) {
+  const invoice = cache.invoices.find(i => i.invoiceId === invoiceId);
+  return invoice ? invoice.invoiceNumber : (invoiceId ? `#${invoiceId}` : '-');
+}
+
+function userName(userId) {
+  const user = cache.users.find(u => u.userId === userId);
+  return user ? user.fullName : (userId ? `#${userId}` : '-');
+}
+
+function roleLabel(role) {
+  const match = lookups('ROLE').find(item => item.lookupCode === role);
+  return match ? match.lookupLabel : role;
 }
 
 function showToast(msg, isError = false) {
@@ -39,7 +73,106 @@ function badgeClass(status) {
   return 'info';
 }
 
-/* Auth */
+function fillSelect(select, items, valueKey, labelFn, includeBlank) {
+  const blank = includeBlank ? `<option value="">${includeBlank}</option>` : '';
+  select.innerHTML = blank + items.map(item =>
+    `<option value="${item[valueKey]}">${labelFn(item)}</option>`).join('');
+}
+
+async function loadMeta() {
+  meta = await apiFetch('/api/meta');
+  const [clients, invoices, users] = await Promise.all([
+    apiFetch('/api/clients'),
+    apiFetch('/api/invoices'),
+    apiFetch('/api/auth/users')
+  ]);
+  cache.clients = clients;
+  cache.invoices = invoices;
+  cache.users = users;
+  applySettingsToForms();
+  populateLookups();
+}
+
+function applySettingsToForms() {
+  const s = settings();
+  document.getElementById('client-terms').value = s.defaultPaymentTermsDays || '';
+  document.getElementById('client-limit').value = s.defaultCreditLimit || '';
+  document.getElementById('credit-note-title').textContent =
+    `Request Credit Note (Auto-approved ≤ ${money(s.creditNoteAutoLimit)})`;
+}
+
+function populateLookups() {
+  fillSelect(document.getElementById('reg-role'), lookups('ROLE'), 'lookupCode', item => item.lookupLabel);
+  fillSelect(document.getElementById('pay-mode'), lookups('PAYMENT_MODE'), 'lookupCode', item => item.lookupLabel);
+}
+
+function populateClientDropdowns() {
+  const clients = cache.clients;
+  fillSelect(document.getElementById('inv-client'), clients, 'clientId', c => `${c.clientCode} - ${c.name}`);
+  fillSelect(document.getElementById('pay-client'), clients, 'clientId', c => `${c.clientCode} - ${c.name}`, 'Unknown');
+  fillSelect(document.getElementById('apply-credit-client'), clients, 'clientId', c => `${c.clientCode} - ${c.name}`);
+  fillSelect(document.getElementById('park-client-id'), clients, 'clientId', c => `${c.clientCode} - ${c.name}`, 'Select client');
+  populateOpenInvoiceDropdown('apply-credit-invoice', document.getElementById('apply-credit-client').value);
+  populateCreditNoteInvoices();
+  populateSuspenseInvoices();
+}
+
+function openInvoices(clientId) {
+  return cache.invoices.filter(inv =>
+    inv.outstandingAmount > 0 && inv.status !== 'DRAFT' && inv.status !== 'CANCELLED'
+    && (!clientId || String(inv.clientId) === String(clientId)));
+}
+
+function populateOpenInvoiceDropdown(selectId, clientId) {
+  fillSelect(document.getElementById(selectId), openInvoices(clientId), 'invoiceId',
+    inv => `${inv.invoiceNumber} (${money(inv.outstandingAmount)})`);
+}
+
+function populateCreditNoteInvoices() {
+  fillSelect(document.getElementById('cn-invoice'), openInvoices(), 'invoiceId',
+    inv => `${inv.invoiceNumber} — ${clientName(inv.clientId)}`);
+}
+
+function populateSuspenseInvoices() {
+  fillSelect(document.getElementById('split-invoice-id'), openInvoices(), 'invoiceId',
+    inv => `${inv.invoiceNumber} — ${clientName(inv.clientId)} (${money(inv.outstandingAmount)})`);
+}
+
+function addInvoiceLine(line = {}) {
+  const wrap = document.getElementById('invoice-lines');
+  const row = document.createElement('div');
+  row.className = 'form-row invoice-line';
+  row.innerHTML = `
+    <div><label>Line Description</label><input class="line-desc" value="${line.description || ''}" required /></div>
+    <div><label>Qty</label><input class="line-qty" type="number" min="1" value="${line.quantity || 1}" required /></div>
+    <div><label>Unit Price</label><input class="line-price" type="number" step="0.01" value="${line.unitPrice || ''}" required /></div>
+    <div><label>Tax %</label><input class="line-tax" type="number" step="0.01" value="${line.taxRate ?? settings().defaultTaxRate ?? 0}" /></div>
+    <div class="align-end"><button type="button" class="btn-danger btn-sm" onclick="this.closest('.invoice-line').remove()">Remove</button></div>`;
+  wrap.appendChild(row);
+}
+
+function collectInvoiceLines() {
+  return [...document.querySelectorAll('#invoice-lines .invoice-line')].map(row => ({
+    description: row.querySelector('.line-desc').value,
+    quantity: Number(row.querySelector('.line-qty').value),
+    unitPrice: Number(row.querySelector('.line-price').value),
+    taxRate: Number(row.querySelector('.line-tax').value || 0)
+  }));
+}
+
+function resetInvoiceForm() {
+  document.getElementById('invoice-form').reset();
+  document.getElementById('inv-edit-id').value = '';
+  document.getElementById('invoice-form-title').textContent = 'Create Itemized Invoice';
+  document.getElementById('invoice-submit-btn').textContent = 'Create Invoice';
+  document.getElementById('invoice-cancel-edit').classList.add('hidden');
+  document.getElementById('inv-post-now').disabled = false;
+  document.getElementById('invoice-lines').innerHTML = '';
+  addInvoiceLine();
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('inv-date').value = today;
+}
+
 async function handleLogin(e) {
   e.preventDefault();
   try {
@@ -50,7 +183,7 @@ async function handleLogin(e) {
         password: document.getElementById('login-password').value
       })
     });
-    enterApp(user);
+    await enterApp(user);
   } catch (err) {
     const fb = document.getElementById('auth-feedback');
     fb.textContent = err.message;
@@ -70,25 +203,41 @@ async function handleRegister(e) {
         role: document.getElementById('reg-role').value
       })
     });
-    showToast(`Registered ${user.fullName} (${user.role})`);
+    showToast(`Registered ${user.fullName} (${roleLabel(user.role)})`);
     e.target.reset();
+    await loadMeta();
     loadPeriodsAndStaff();
   } catch (err) { showToast(err.message, true); }
 }
 
-function enterApp(user) {
+async function enterApp(user) {
   currentUser = user;
   document.getElementById('user-name').textContent = user.fullName;
-  document.getElementById('user-role').textContent = user.role;
+  document.getElementById('user-role').textContent = roleLabel(user.role);
   document.getElementById('auth-view').classList.add('hidden');
   document.getElementById('app-shell').classList.remove('hidden');
   const today = new Date().toISOString().split('T')[0];
   document.getElementById('inv-date').value = today;
   document.getElementById('pay-date').value = today;
+  await loadMeta();
+  document.getElementById('user-role').textContent = roleLabel(user.role);
+  resetInvoiceForm();
   navigate('dashboard');
+  startDashboardRefresh();
+}
+
+function startDashboardRefresh() {
+  if (dashboardTimer) clearInterval(dashboardTimer);
+  const seconds = Number(settings().dashboardRefreshSeconds || 30);
+  dashboardTimer = setInterval(() => {
+    if (!document.getElementById('section-dashboard').classList.contains('hidden')) {
+      loadDashboard();
+    }
+  }, seconds * 1000);
 }
 
 async function logout() {
+  if (dashboardTimer) clearInterval(dashboardTimer);
   if (currentUser && currentUser.token) {
     try {
       await fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Auth-Token': currentUser.token } });
@@ -117,7 +266,6 @@ async function downloadAgingCsv() {
   }
 }
 
-/* Navigation */
 function navigate(section) {
   document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
   document.getElementById('section-' + section).classList.remove('hidden');
@@ -128,15 +276,16 @@ function navigate(section) {
   if (section === 'periods') loadPeriodsAndStaff();
   if (section === 'clients') loadClients();
   if (section === 'invoices') { populateClientDropdowns(); loadInvoices(); }
-  if (section === 'credit-notes') loadCreditNotes();
+  if (section === 'credit-notes') { populateClientDropdowns(); loadCreditNotes(); }
   if (section === 'payments') { populateClientDropdowns(); loadPayments(); }
-  if (section === 'suspense') loadSuspense();
+  if (section === 'suspense') { populateClientDropdowns(); loadSuspense(); }
   if (section === 'ai-reports') loadReportsAndAudit();
+  if (section === 'settings') loadSettingsPage();
 }
 
-/* Dashboard */
 async function loadDashboard() {
   try {
+    await loadMeta();
     const [kpi, aging, logs] = await Promise.all([
       apiFetch('/api/reports/dashboard'),
       apiFetch('/api/reports/aging'),
@@ -158,15 +307,15 @@ async function loadDashboard() {
     }).join('');
 
     document.getElementById('dashboard-audit').innerHTML = logs.length
-      ? logs.map(l => `<div class="muted" style="margin-bottom:6px;"><strong>${l.action}</strong> (${l.entityType} #${l.entityId}): ${l.details || ''}</div>`).join('')
+      ? logs.map(l => `<div class="muted" style="margin-bottom:6px;"><strong>${l.action}</strong> (${l.entityType} ${invoiceLabel(l.entityId) !== `#${l.entityId}` && l.entityType === 'INVOICE' ? invoiceLabel(l.entityId) : '#' + l.entityId}): ${l.details || ''}</div>`).join('')
       : '<div class="muted">No audit events recorded yet.</div>';
   } catch (err) { showToast(err.message, true); }
 }
 
-/* Periods & Staff */
 async function loadPeriodsAndStaff() {
   try {
     const [periods, users] = await Promise.all([apiFetch('/api/periods'), apiFetch('/api/auth/users')]);
+    cache.users = users;
     document.querySelector('#periods-table tbody').innerHTML = periods.map(p => `
       <tr>
         <td><strong>${p.periodCode}</strong></td>
@@ -179,7 +328,7 @@ async function loadPeriodsAndStaff() {
 
     document.querySelector('#users-table tbody').innerHTML = users.map(u => `
       <tr>
-        <td>${u.fullName}</td><td>${u.email}</td><td><span class="badge info">${u.role}</span></td>
+        <td>${u.fullName}</td><td>${u.email}</td><td><span class="badge info">${roleLabel(u.role)}</span></td>
         <td><span class="badge ${badgeClass(String(u.active).toUpperCase())}">${u.active ? 'YES' : 'NO'}</span></td>
         <td><button class="btn-secondary btn-sm" onclick="toggleUser(${u.userId}, ${!u.active})">${u.active ? 'Deactivate' : 'Activate'}</button></td>
       </tr>`).join('');
@@ -219,21 +368,13 @@ async function toggleUser(id, active) {
   } catch (err) { showToast(err.message, true); }
 }
 
-/* Clients */
-async function populateClientDropdowns() {
-  const clients = await apiFetch('/api/clients');
-  const invSel = document.getElementById('inv-client');
-  const paySel = document.getElementById('pay-client');
-  invSel.innerHTML = clients.map(c => `<option value="${c.clientId}">${c.clientCode} - ${c.name}</option>`).join('');
-  paySel.innerHTML = '<option value="">-- Unknown --</option>' + invSel.innerHTML;
-}
-
 async function loadClients() {
   try {
-    const clients = await apiFetch('/api/clients');
-    document.querySelector('#clients-table tbody').innerHTML = clients.map(c => `
+    await loadMeta();
+    populateClientDropdowns();
+    document.querySelector('#clients-table tbody').innerHTML = cache.clients.map(c => `
       <tr>
-        <td>${c.clientId}</td><td><strong>${c.clientCode}</strong></td><td>${c.name}</td>
+        <td><strong>${c.clientCode}</strong></td><td>${c.name}</td>
         <td>Net-${c.paymentTermsDays}</td><td>${money(c.creditLimit)}</td>
         <td><strong>${money(c.onAccountCredit)}</strong></td>
         <td><button class="btn-secondary btn-sm" onclick="loadClientLedger(${c.clientId})">View Ledger</button></td>
@@ -269,6 +410,7 @@ async function handleCreateClient(e) {
     });
     showToast('Client onboarded');
     e.target.reset();
+    applySettingsToForms();
     loadClients();
   } catch (err) { showToast(err.message, true); }
 }
@@ -285,15 +427,13 @@ async function handleApplyCredit(e) {
   } catch (err) { showToast(err.message, true); }
 }
 
-/* Invoices */
 async function loadInvoices() {
   try {
-    const invoices = await apiFetch('/api/invoices');
-    document.querySelector('#invoices-table tbody').innerHTML = invoices.map(inv => `
+    cache.invoices = await apiFetch('/api/invoices');
+    document.querySelector('#invoices-table tbody').innerHTML = cache.invoices.map(inv => `
       <tr>
-        <td>${inv.invoiceId}</td>
         <td><strong>${inv.invoiceNumber}</strong></td>
-        <td>#${inv.clientId}</td>
+        <td>${clientName(inv.clientId)}</td>
         <td>${inv.dueDate}</td>
         <td>${money(inv.totalAmount)}</td>
         <td><strong>${money(inv.outstandingAmount)}</strong></td>
@@ -314,63 +454,76 @@ async function loadInvoices() {
 
 async function handleCreateInvoice(e) {
   e.preventDefault();
+  const editId = document.getElementById('inv-edit-id').value;
+  const payload = {
+    clientId: Number(document.getElementById('inv-client').value),
+    invoiceDate: document.getElementById('inv-date').value,
+    clientPoRef: document.getElementById('inv-po').value,
+    tdsExpected: Number(document.getElementById('inv-tds').value || 0),
+    postImmediately: document.getElementById('inv-post-now').checked,
+    lines: collectInvoiceLines()
+  };
   try {
-    await apiFetch('/api/invoices', {
-      method: 'POST',
-      body: JSON.stringify({
-        clientId: Number(document.getElementById('inv-client').value),
-        invoiceDate: document.getElementById('inv-date').value,
-        clientPoRef: document.getElementById('inv-po').value,
-        tdsExpected: Number(document.getElementById('inv-tds').value || 0),
-        postImmediately: document.getElementById('inv-post-now').checked,
-        lines: [{
-          description: document.getElementById('inv-desc').value,
-          quantity: Number(document.getElementById('inv-qty').value),
-          unitPrice: Number(document.getElementById('inv-price').value),
-          taxRate: Number(document.getElementById('inv-tax').value || 0)
-        }]
-      })
-    });
-    showToast('Invoice created');
+    if (editId) {
+      await apiFetch(`/api/invoices/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+      showToast('Draft invoice updated');
+    } else {
+      await apiFetch('/api/invoices', { method: 'POST', body: JSON.stringify(payload) });
+      showToast('Invoice created');
+    }
+    resetInvoiceForm();
     loadInvoices();
   } catch (err) { showToast(err.message, true); }
 }
 
 async function editDraft(id) {
-  const description = prompt('Updated line description:');
-  if (!description) return;
-  const unitPrice = prompt('Updated unit price:');
-  if (!unitPrice) return;
   try {
-    await apiFetch(`/api/invoices/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({
-        invoiceDate: document.getElementById('inv-date').value,
-        clientPoRef: document.getElementById('inv-po').value,
-        tdsExpected: 0,
-        lines: [{ description, quantity: 1, unitPrice: Number(unitPrice), taxRate: 18 }]
-      })
-    });
-    showToast('Draft invoice updated');
-    loadInvoices();
+    const inv = await apiFetch(`/api/invoices/${id}`);
+    document.getElementById('inv-edit-id').value = inv.invoiceId;
+    document.getElementById('inv-client').value = inv.clientId;
+    document.getElementById('inv-date').value = inv.invoiceDate;
+    document.getElementById('inv-po').value = inv.clientPoRef || '';
+    document.getElementById('inv-tds').value = inv.tdsExpected || 0;
+    document.getElementById('invoice-lines').innerHTML = '';
+    (inv.lines || []).forEach(line => addInvoiceLine(line));
+    if (!(inv.lines || []).length) addInvoiceLine();
+    document.getElementById('invoice-form-title').textContent = `Edit Draft ${inv.invoiceNumber}`;
+    document.getElementById('invoice-submit-btn').textContent = 'Save Draft';
+    document.getElementById('invoice-cancel-edit').classList.remove('hidden');
+    document.getElementById('inv-post-now').checked = false;
+    document.getElementById('inv-post-now').disabled = true;
   } catch (err) { showToast(err.message, true); }
 }
+
 async function postInvoice(id) {
   try { await apiFetch(`/api/invoices/${id}/post`, { method: 'PATCH' }); showToast('Invoice posted'); loadInvoices(); }
   catch (err) { showToast(err.message, true); }
 }
-async function holdInvoice(id) {
-  const reason = prompt('Enter dispute/hold reason:', 'Disputed line item');
-  if (!reason) return;
+
+function holdInvoice(id) {
+  pendingHoldInvoiceId = id;
+  document.getElementById('hold-reason').value = '';
+  document.getElementById('hold-box').classList.remove('hidden');
+}
+
+async function submitHold(e) {
+  e.preventDefault();
   try {
-    await apiFetch(`/api/invoices/${id}/hold`, { method: 'PATCH', body: JSON.stringify({ reason }) });
-    showToast('Invoice placed ON_HOLD'); loadInvoices();
+    await apiFetch(`/api/invoices/${pendingHoldInvoiceId}/hold`, {
+      method: 'PATCH',
+      body: JSON.stringify({ reason: document.getElementById('hold-reason').value })
+    });
+    showToast('Invoice placed on hold');
+    document.getElementById('hold-box').classList.add('hidden');
+    loadInvoices();
   } catch (err) { showToast(err.message, true); }
 }
+
 async function releaseHold(id) {
   try { await apiFetch(`/api/invoices/${id}/release-hold`, { method: 'PATCH' }); showToast('Hold released'); loadInvoices(); }
   catch (err) { showToast(err.message, true); }
 }
+
 async function sendReminder(id) {
   try {
     const r = await apiFetch(`/api/reports/invoices/${id}/reminder`, { method: 'POST' });
@@ -380,13 +533,14 @@ async function sendReminder(id) {
   } catch (err) { showToast(err.message, true); }
 }
 
-/* Credit Notes */
 async function loadCreditNotes() {
   try {
+    cache.invoices = await apiFetch('/api/invoices');
+    populateCreditNoteInvoices();
     const notes = await apiFetch('/api/credit-notes');
     document.querySelector('#credit-notes-table tbody').innerHTML = notes.map(cn => `
       <tr>
-        <td><strong>${cn.creditNoteNumber}</strong></td><td>#${cn.invoiceId}</td>
+        <td><strong>${cn.creditNoteNumber}</strong></td><td>${invoiceLabel(cn.invoiceId)}</td>
         <td>${money(cn.amount)}</td><td>${cn.reason}</td>
         <td><span class="badge ${badgeClass(cn.status)}">${cn.status}</span></td>
         <td>${cn.status === 'PENDING_APPROVAL'
@@ -420,14 +574,15 @@ async function decideCreditNote(id, action) {
   } catch (err) { showToast(err.message, true); }
 }
 
-/* Payments */
 async function loadPayments() {
   try {
+    await loadMeta();
+    populateClientDropdowns();
     const payments = await apiFetch('/api/payments');
     document.querySelector('#payments-table tbody').innerHTML = payments.map(p => `
       <tr>
-        <td>${p.paymentId}</td><td><strong>${p.bankReference}</strong></td>
-        <td>${p.clientId ? '#' + p.clientId : '<em>Unknown</em>'}</td>
+        <td><strong>${p.bankReference}</strong></td>
+        <td>${clientName(p.clientId)}</td>
         <td>${money(p.amount)}</td><td>${money(p.unallocatedAmount)}</td>
         <td>${p.paymentMode}</td><td>${p.bankRemark || ''}</td>
         <td><span class="badge ${badgeClass(p.matchStatus)}">${p.matchStatus}</span></td>
@@ -485,24 +640,25 @@ async function runAutoMatch(paymentId) {
   } catch (err) { showToast(err.message, true); }
 }
 
-/* Suspense Workbench */
 async function loadSuspense() {
   try {
+    await loadMeta();
+    populateClientDropdowns();
     const queue = await apiFetch('/api/suspense');
     document.querySelector('#suspense-table tbody').innerHTML = queue.length
       ? queue.map(p => `
         <tr>
-          <td>${p.paymentId}</td><td><strong>${p.bankReference}</strong></td>
+          <td><strong>${p.bankReference}</strong></td>
           <td>${money(p.unallocatedAmount)}</td><td>${p.bankRemark || ''}</td>
           <td><button class="btn-primary btn-sm" onclick="selectSuspense(${p.paymentId}, '${p.bankReference}', ${p.unallocatedAmount})">Review</button></td>
         </tr>`).join('')
-      : '<tr><td colspan="5" class="muted">Suspense queue is clear!</td></tr>';
+      : '<tr><td colspan="4" class="muted">Suspense queue is clear.</td></tr>';
   } catch (err) { showToast(err.message, true); }
 }
 
 async function selectSuspense(id, ref, amount) {
   selectedSuspensePaymentId = id;
-  document.getElementById('suspense-selected').innerHTML = `Selected <strong>#${id} (${ref})</strong> — Unallocated: <strong>${money(amount)}</strong>`;
+  document.getElementById('suspense-selected').innerHTML = `Selected <strong>${ref}</strong> — Unallocated: <strong>${money(amount)}</strong>`;
   document.getElementById('split-amount').value = amount;
   document.getElementById('suspense-actions').classList.remove('hidden');
 
@@ -512,7 +668,7 @@ async function selectSuspense(id, ref, amount) {
       ? candidates.map(c => `
         <div class="candidate-card">
           <div>
-            <strong>${c.invoiceNumber}</strong> (#${c.invoiceId}) — ${money(c.outstandingAmount)}
+            <strong>${c.invoiceNumber}</strong> — ${money(c.outstandingAmount)}
             <div class="muted">${c.reason}</div>
           </div>
           <div>
@@ -520,7 +676,7 @@ async function selectSuspense(id, ref, amount) {
             <button class="btn-secondary btn-sm" onclick="document.getElementById('split-invoice-id').value=${c.invoiceId}">Use</button>
           </div>
         </div>`).join('')
-      : '<div class="muted" style="margin-top:8px;">No automatic AI candidates found. Enter an Invoice ID manually below.</div>';
+      : '<div class="muted" style="margin-top:8px;">No automatic AI candidates found. Choose an invoice below.</div>';
   } catch (err) { showToast(err.message, true); }
 }
 
@@ -544,7 +700,7 @@ async function handleManualSplit(e) {
 
 async function handleParkCredit() {
   const clientId = document.getElementById('park-client-id').value;
-  if (!clientId) return showToast('Enter a Client ID first', true);
+  if (!clientId) return showToast('Select a client first', true);
   try {
     await apiFetch(`/api/suspense/${selectedSuspensePaymentId}/park-credit?clientId=${clientId}`, { method: 'PATCH' });
     showToast('Parked to client On-Account Credit');
@@ -560,7 +716,6 @@ async function handleRefund() {
   } catch (err) { showToast(err.message, true); }
 }
 
-/* AI & Reports */
 async function handleParseRemark(e) {
   e.preventDefault();
   try {
@@ -589,21 +744,110 @@ async function handleAskInsight(e) {
 
 async function loadReportsAndAudit() {
   try {
+    await loadMeta();
     const [aging, logs] = await Promise.all([apiFetch('/api/reports/aging'), apiFetch('/api/audit-logs?limit=50')]);
     document.getElementById('aging-buckets').innerHTML = Object.entries(aging.bucketTotals).map(([k, v]) =>
       `<div class="kpi-card"><div class="kpi-label">${k.replaceAll('_', ' ')}</div><div class="kpi-value">${money(v)}</div></div>`).join('');
 
     document.querySelector('#aging-table tbody').innerHTML = aging.invoices.map(i => `
       <tr>
-        <td><strong>${i.invoiceNumber}</strong></td><td>#${i.clientId}</td><td>${i.dueDate}</td>
-        <td>${i.overdueDays}</td><td><span class="badge ${i.overdueDays > 30 ? 'err' : i.overdueDays > 0 ? 'warn' : 'ok'}">${i.bucket}</span></td>
+        <td><strong>${i.invoiceNumber}</strong></td><td>${clientName(i.clientId)}</td><td>${i.dueDate}</td>
+        <td>${i.overdueDays}</td><td><span class="badge ${i.overdueDays > settings().agingBucket1Days ? 'err' : i.overdueDays > 0 ? 'warn' : 'ok'}">${i.bucket}</span></td>
         <td>${money(i.outstandingAmount)}</td>
       </tr>`).join('');
 
     document.querySelector('#audit-table tbody').innerHTML = logs.map(l => `
       <tr>
-        <td>${l.logId}</td><td>${l.entityType} #${l.entityId}</td><td><strong>${l.action}</strong></td>
-        <td>${l.details || ''}</td><td>#${l.performedBy || '-'}</td><td>${l.performedAt || ''}</td>
+        <td>${l.entityType} #${l.entityId}</td><td><strong>${l.action}</strong></td>
+        <td>${l.details || ''}</td><td>${userName(l.performedBy)}</td><td>${l.performedAt || ''}</td>
       </tr>`).join('');
+  } catch (err) { showToast(err.message, true); }
+}
+
+async function loadSettingsPage() {
+  try {
+    await loadMeta();
+    const s = settings();
+    document.getElementById('set-currency-symbol').value = s.currencySymbol || '';
+    document.getElementById('set-currency-locale').value = s.currencyLocale || '';
+    document.getElementById('set-terms').value = s.defaultPaymentTermsDays || '';
+    document.getElementById('set-credit-limit').value = s.defaultCreditLimit || '';
+    document.getElementById('set-tax').value = s.defaultTaxRate || '';
+    document.getElementById('set-tolerance').value = s.toleranceAmount || '';
+    document.getElementById('set-cn-limit').value = s.creditNoteAutoLimit || '';
+    document.getElementById('set-dup-hours').value = s.duplicateWindowHours || '';
+    document.getElementById('set-inv-prefix').value = s.invoiceNumberPrefix || '';
+    document.getElementById('set-cn-prefix').value = s.creditNoteNumberPrefix || '';
+    document.getElementById('set-bucket-1').value = s.agingBucket1Days || '';
+    document.getElementById('set-bucket-2').value = s.agingBucket2Days || '';
+    document.getElementById('set-refresh').value = s.dashboardRefreshSeconds || '';
+
+    const isAdmin = currentUser && currentUser.role === 'FINANCE_ADMIN';
+    document.getElementById('settings-save-btn').disabled = !isAdmin;
+    document.getElementById('lookup-add-btn').disabled = !isAdmin;
+
+    const lookupsAll = await apiFetch('/api/lookups');
+    document.querySelector('#lookups-table tbody').innerHTML = lookupsAll
+      .filter(item => item.lookupType === 'PAYMENT_MODE')
+      .map(item => `
+        <tr>
+          <td><strong>${item.lookupCode}</strong></td>
+          <td>${item.lookupLabel}</td>
+          <td><span class="badge ${item.active ? 'ok' : 'err'}">${item.active ? 'YES' : 'NO'}</span></td>
+          <td>${isAdmin ? `<button class="btn-secondary btn-sm" onclick="toggleLookup(${item.lookupId}, ${!item.active})">${item.active ? 'Deactivate' : 'Activate'}</button>` : '-'}</td>
+        </tr>`).join('');
+  } catch (err) { showToast(err.message, true); }
+}
+
+async function handleSaveSettings(e) {
+  e.preventDefault();
+  try {
+    await apiFetch('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        currencySymbol: document.getElementById('set-currency-symbol').value,
+        currencyLocale: document.getElementById('set-currency-locale').value,
+        defaultPaymentTermsDays: Number(document.getElementById('set-terms').value),
+        defaultCreditLimit: Number(document.getElementById('set-credit-limit').value),
+        defaultTaxRate: Number(document.getElementById('set-tax').value),
+        toleranceAmount: Number(document.getElementById('set-tolerance').value),
+        creditNoteAutoLimit: Number(document.getElementById('set-cn-limit').value),
+        duplicateWindowHours: Number(document.getElementById('set-dup-hours').value),
+        invoiceNumberPrefix: document.getElementById('set-inv-prefix').value,
+        creditNoteNumberPrefix: document.getElementById('set-cn-prefix').value,
+        agingBucket1Days: Number(document.getElementById('set-bucket-1').value),
+        agingBucket2Days: Number(document.getElementById('set-bucket-2').value),
+        dashboardRefreshSeconds: Number(document.getElementById('set-refresh').value)
+      })
+    });
+    showToast('Settings saved');
+    await loadMeta();
+    startDashboardRefresh();
+    loadSettingsPage();
+  } catch (err) { showToast(err.message, true); }
+}
+
+async function handleCreateLookup(e) {
+  e.preventDefault();
+  try {
+    await apiFetch('/api/lookups', {
+      method: 'POST',
+      body: JSON.stringify({
+        lookupType: 'PAYMENT_MODE',
+        lookupCode: document.getElementById('lookup-code').value,
+        lookupLabel: document.getElementById('lookup-label').value
+      })
+    });
+    showToast('Payment mode added');
+    e.target.reset();
+    loadSettingsPage();
+  } catch (err) { showToast(err.message, true); }
+}
+
+async function toggleLookup(id, active) {
+  try {
+    await apiFetch(`/api/lookups/${id}/status?active=${active}`, { method: 'PATCH' });
+    showToast('Payment mode updated');
+    loadSettingsPage();
   } catch (err) { showToast(err.message, true); }
 }

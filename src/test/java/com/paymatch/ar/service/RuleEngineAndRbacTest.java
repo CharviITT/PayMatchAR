@@ -49,7 +49,7 @@ class RuleEngineAndRbacTest {
 
     @Test
     void toleranceAndHoldRulesBehaveCorrectly() {
-        ToleranceRule tolerance = new ToleranceRule(new BigDecimal("10.00"));
+        ToleranceRule tolerance = new ToleranceRule(TestSettings.defaults());
         assertTrue(tolerance.isWithinTolerance(new BigDecimal("5000.00"), new BigDecimal("4994.00")));
         assertFalse(tolerance.isWithinTolerance(new BigDecimal("5000.00"), new BigDecimal("4950.00")));
 

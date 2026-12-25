@@ -18,6 +18,7 @@ Browser UI  →  REST Controller  →  Service  →  Strategy / RuleEngine  → 
 - `service.ai` — `IAIService` adapters with offline fallback
 - `service.notification` — console, email outbox, WhatsApp share links
 - `src/main/resources/static` — web dashboard
+- `app_settings` / `lookup_values` — live business rules, currency, prefixes, and payment modes
 
 ## Prerequisites
 
@@ -70,6 +71,10 @@ After the first admin exists, only a Finance Admin can register more staff.
 ```bash
 mvn test
 ```
+
+## Dynamic configuration
+
+Finance Admins can change currency, tax, credit-note limits, matching tolerance, aging buckets, document prefixes, and payment modes from the Settings screen. The dashboard and forms load those values from `/api/meta`.
 
 ## Database scripts
 

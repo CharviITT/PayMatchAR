@@ -37,7 +37,7 @@ class CreditNoteServiceTest {
         when(periodService.requireOpenPeriodForDate(any())).thenReturn(null);
         creditNoteService = new CreditNoteServiceImpl(
                 creditNoteRepository, invoiceRepository, periodService, mock(AuditService.class),
-                new BigDecimal("5000.00"));
+                TestSettings.defaults());
     }
 
     @Test

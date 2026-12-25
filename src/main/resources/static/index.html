@@ -7,7 +7,6 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Auth Overlay -->
   <div id="auth-view" class="auth-wrapper">
     <div class="auth-card">
       <div class="brand-header">
@@ -18,24 +17,17 @@
         </div>
       </div>
 
-      <div class="tab-switch">
-        <button id="tab-login" class="active">Sign In</button>
-      </div>
-
       <form id="login-form" onsubmit="handleLogin(event)">
         <label>Email</label>
-        <input type="email" id="login-email" placeholder="admin@paymatch.local" required />
+        <input type="email" id="login-email" placeholder="Enter email" required />
         <label>Password</label>
         <input type="password" id="login-password" placeholder="Enter password" required />
         <button type="submit" class="btn-primary full">Sign In</button>
       </form>
-
-      <p class="muted">Demo: admin@paymatch.local / clerk@paymatch.local / auditor@paymatch.local — Password123</p>
       <div id="auth-feedback" class="feedback hidden"></div>
     </div>
   </div>
 
-  <!-- Main App Shell -->
   <div id="app-shell" class="app-shell hidden">
     <aside class="sidebar">
       <div class="sidebar-brand">
@@ -51,6 +43,7 @@
         <button data-section="payments" onclick="navigate('payments')">Payments &amp; CSV</button>
         <button data-section="suspense" onclick="navigate('suspense')">Suspense Workbench</button>
         <button data-section="ai-reports" onclick="navigate('ai-reports')">AI &amp; Aging Reports</button>
+        <button data-section="settings" onclick="navigate('settings')">Settings</button>
       </nav>
       <div class="sidebar-footer">
         <div class="user-chip">
@@ -64,7 +57,6 @@
     <main class="content">
       <div id="toast" class="toast hidden"></div>
 
-      <!-- Dashboard -->
       <section id="section-dashboard" class="view">
         <div class="page-head">
           <h2>Executive Dashboard</h2>
@@ -83,14 +75,13 @@
         </div>
       </section>
 
-      <!-- Periods & Staff -->
       <section id="section-periods" class="view hidden">
         <div class="page-head"><h2>Accounting Periods &amp; Staff</h2></div>
         <div class="two-col">
           <div class="card">
             <h3>Create Accounting Period</h3>
             <form onsubmit="handleCreatePeriod(event)" class="grid-form">
-              <div><label>Period Code</label><input id="period-code" placeholder="2026-12" required /></div>
+              <div><label>Period Code</label><input id="period-code" placeholder="YYYY-MM" required /></div>
               <div><label>Start Date</label><input type="date" id="period-start" required /></div>
               <div><label>End Date</label><input type="date" id="period-end" required /></div>
               <button type="submit" class="btn-primary">Create Period</button>
@@ -98,18 +89,12 @@
             <table id="periods-table"><thead><tr><th>Code</th><th>Dates</th><th>Status</th><th>Action</th></tr></thead><tbody></tbody></table>
           </div>
           <div class="card">
-            <h3>Staff Users (RBAC)</h3>
+            <h3>Staff Users</h3>
             <form onsubmit="handleRegister(event)" class="grid-form">
               <div><label>Full Name</label><input id="reg-name" required /></div>
               <div><label>Email</label><input type="email" id="reg-email" required /></div>
               <div><label>Password</label><input type="password" id="reg-password" required /></div>
-              <div><label>Role</label>
-                <select id="reg-role" required>
-                  <option value="AR_CLERK">AR_CLERK</option>
-                  <option value="AUDITOR">AUDITOR</option>
-                  <option value="FINANCE_ADMIN">FINANCE_ADMIN</option>
-                </select>
-              </div>
+              <div><label>Role</label><select id="reg-role" required></select></div>
               <button type="submit" class="btn-primary">Register Staff</button>
             </form>
             <table id="users-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Action</th></tr></thead><tbody></tbody></table>
@@ -117,28 +102,27 @@
         </div>
       </section>
 
-      <!-- Clients -->
       <section id="section-clients" class="view hidden">
         <div class="page-head"><h2>Clients &amp; On-Account Credits</h2></div>
         <div class="two-col">
           <div class="card">
             <h3>Onboard Client</h3>
             <form onsubmit="handleCreateClient(event)" class="grid-form">
-              <div><label>Client Code</label><input id="client-code" placeholder="ACME-01" required /></div>
-              <div><label>Name</label><input id="client-name" placeholder="Acme Tech Pvt Ltd" required /></div>
-              <div><label>Email</label><input type="email" id="client-email" placeholder="accounts@acme.in" required /></div>
-              <div><label>Phone</label><input id="client-phone" placeholder="+919876543210" /></div>
-              <div><label>Payment Terms (days)</label><input type="number" id="client-terms" value="30" min="1" required /></div>
-              <div><label>Credit Limit (₹)</label><input type="number" id="client-limit" value="250000" step="0.01" required /></div>
+              <div><label>Client Code</label><input id="client-code" required /></div>
+              <div><label>Name</label><input id="client-name" required /></div>
+              <div><label>Email</label><input type="email" id="client-email" required /></div>
+              <div><label>Phone</label><input id="client-phone" /></div>
+              <div><label>Payment Terms (days)</label><input type="number" id="client-terms" min="1" required /></div>
+              <div><label>Credit Limit</label><input type="number" id="client-limit" step="0.01" required /></div>
               <button type="submit" class="btn-primary">Onboard Client</button>
             </form>
           </div>
           <div class="card">
             <h3>Apply On-Account Credit to Invoice</h3>
             <form onsubmit="handleApplyCredit(event)" class="grid-form">
-              <div><label>Client ID</label><input type="number" id="apply-credit-client" required /></div>
-              <div><label>Invoice ID</label><input type="number" id="apply-credit-invoice" required /></div>
-              <div><label>Amount (₹)</label><input type="number" id="apply-credit-amount" step="0.01" required /></div>
+              <div><label>Client</label><select id="apply-credit-client" required onchange="populateOpenInvoiceDropdown('apply-credit-invoice', this.value)"></select></div>
+              <div><label>Invoice</label><select id="apply-credit-invoice" required></select></div>
+              <div><label>Amount</label><input type="number" id="apply-credit-amount" step="0.01" required /></div>
               <button type="submit" class="btn-primary">Apply Credit</button>
             </form>
           </div>
@@ -146,56 +130,58 @@
         <div class="card">
           <h3>Client Directory</h3>
           <table id="clients-table">
-            <thead><tr><th>ID</th><th>Code</th><th>Name</th><th>Terms</th><th>Credit Limit</th><th>On-Account Credit</th><th>Ledger</th></tr></thead>
+            <thead><tr><th>Code</th><th>Name</th><th>Terms</th><th>Credit Limit</th><th>On-Account Credit</th><th>Ledger</th></tr></thead>
             <tbody></tbody>
           </table>
           <div id="client-ledger" class="callout hidden"></div>
         </div>
       </section>
 
-      <!-- Invoices -->
       <section id="section-invoices" class="view hidden">
         <div class="page-head"><h2>Invoice Lifecycle &amp; Dispute Holds</h2></div>
         <div class="card">
-          <h3>Create Itemized Invoice</h3>
-          <form onsubmit="handleCreateInvoice(event)">
+          <h3 id="invoice-form-title">Create Itemized Invoice</h3>
+          <form id="invoice-form" onsubmit="handleCreateInvoice(event)">
+            <input type="hidden" id="inv-edit-id" />
             <div class="form-row">
               <div><label>Client</label><select id="inv-client" required></select></div>
               <div><label>Invoice Date</label><input type="date" id="inv-date" required /></div>
-              <div><label>Client PO Ref</label><input id="inv-po" placeholder="PO-8821" /></div>
-              <div><label>Expected TDS (₹)</label><input type="number" id="inv-tds" value="0" step="0.01" /></div>
+              <div><label>Client PO Ref</label><input id="inv-po" /></div>
+              <div><label>Expected TDS</label><input type="number" id="inv-tds" value="0" step="0.01" /></div>
             </div>
-            <div class="form-row">
-              <div><label>Line Description</label><input id="inv-desc" placeholder="Consulting Services" required /></div>
-              <div><label>Qty</label><input type="number" id="inv-qty" value="1" min="1" required /></div>
-              <div><label>Unit Price (₹)</label><input type="number" id="inv-price" step="0.01" required /></div>
-              <div><label>Tax %</label><input type="number" id="inv-tax" value="18" step="0.01" /></div>
-            </div>
+            <div id="invoice-lines"></div>
             <div class="form-actions">
+              <button type="button" class="btn-secondary" onclick="addInvoiceLine()">Add Line</button>
               <label class="checkbox-inline"><input type="checkbox" id="inv-post-now" checked /> Post Immediately</label>
-              <button type="submit" class="btn-primary">Create Invoice</button>
+              <button type="submit" class="btn-primary" id="invoice-submit-btn">Create Invoice</button>
+              <button type="button" class="btn-secondary hidden" id="invoice-cancel-edit" onclick="resetInvoiceForm()">Cancel Edit</button>
             </div>
           </form>
         </div>
         <div class="card">
           <h3>Invoices</h3>
           <table id="invoices-table">
-            <thead><tr><th>ID</th><th>Number</th><th>Client</th><th>Due Date</th><th>Total</th><th>Outstanding</th><th>Status</th><th>Hold</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Number</th><th>Client</th><th>Due Date</th><th>Total</th><th>Outstanding</th><th>Status</th><th>Hold</th><th>Actions</th></tr></thead>
             <tbody></tbody>
           </table>
+          <div id="hold-box" class="callout hidden">
+            <form onsubmit="submitHold(event)" class="form-row">
+              <div><label>Hold Reason</label><input id="hold-reason" required /></div>
+              <div class="align-end"><button type="submit" class="btn-danger">Place Hold</button></div>
+            </form>
+          </div>
           <div id="reminder-box" class="callout hidden"></div>
         </div>
       </section>
 
-      <!-- Credit Notes -->
       <section id="section-credit-notes" class="view hidden">
         <div class="page-head"><h2>Credit Notes &amp; Approvals</h2></div>
         <div class="card">
-          <h3>Request Credit Note (Auto-approved &le; ₹5,000)</h3>
+          <h3 id="credit-note-title">Request Credit Note</h3>
           <form onsubmit="handleCreateCreditNote(event)" class="form-row">
-            <div><label>Invoice ID</label><input type="number" id="cn-invoice" required /></div>
-            <div><label>Amount (₹)</label><input type="number" id="cn-amount" step="0.01" required /></div>
-            <div><label>Reason</label><input id="cn-reason" placeholder="Scope adjustment" required /></div>
+            <div><label>Invoice</label><select id="cn-invoice" required></select></div>
+            <div><label>Amount</label><input type="number" id="cn-amount" step="0.01" required /></div>
+            <div><label>Reason</label><input id="cn-reason" required /></div>
             <div class="align-end"><button type="submit" class="btn-primary">Submit Credit Note</button></div>
           </form>
         </div>
@@ -208,30 +194,24 @@
         </div>
       </section>
 
-      <!-- Payments & CSV -->
       <section id="section-payments" class="view hidden">
         <div class="page-head"><h2>Payments, Batch CSV &amp; Auto-Matching</h2></div>
         <div class="two-col">
           <div class="card">
             <h3>Record Single Payment</h3>
             <form onsubmit="handleRecordPayment(event)" class="grid-form">
-              <div><label>Bank Reference</label><input id="pay-ref" placeholder="NEFT-994821" required /></div>
-              <div><label>Client (optional)</label><select id="pay-client"><option value="">-- Unknown --</option></select></div>
+              <div><label>Bank Reference</label><input id="pay-ref" required /></div>
+              <div><label>Client (optional)</label><select id="pay-client"><option value="">Unknown</option></select></div>
               <div><label>Date</label><input type="date" id="pay-date" required /></div>
-              <div><label>Amount (₹)</label><input type="number" id="pay-amount" step="0.01" required /></div>
-              <div><label>TDS Deducted (₹)</label><input type="number" id="pay-tds" value="0" step="0.01" /></div>
-              <div><label>Mode</label>
-                <select id="pay-mode">
-                  <option>NEFT</option><option>IMPS</option><option>UPI</option>
-                  <option>WIRE</option><option>CHEQUE</option><option>CASH</option>
-                </select>
-              </div>
-              <div class="span-2"><label>Bank Remark</label><input id="pay-remark" placeholder="e.g., INV-2026-XXXXXX or Acme lump sum" /></div>
+              <div><label>Amount</label><input type="number" id="pay-amount" step="0.01" required /></div>
+              <div><label>TDS Deducted</label><input type="number" id="pay-tds" value="0" step="0.01" /></div>
+              <div><label>Mode</label><select id="pay-mode" required></select></div>
+              <div class="span-2"><label>Bank Remark</label><input id="pay-remark" placeholder="Invoice number or client note" /></div>
               <button type="submit" class="btn-primary">Record Payment</button>
             </form>
           </div>
           <div class="card">
-            <h3>Batch Bank Statement CSV (JDBC Savepoints)</h3>
+            <h3>Batch Bank Statement CSV</h3>
             <p class="muted">Format: <code>bank_reference,client_id,date,amount,mode,remark</code></p>
             <form onsubmit="handleCsvImport(event)">
               <input type="file" id="csv-file" accept=".csv" required />
@@ -244,13 +224,12 @@
         <div class="card">
           <h3>Payments Ledger</h3>
           <table id="payments-table">
-            <thead><tr><th>ID</th><th>Bank Ref</th><th>Client</th><th>Amount</th><th>Unallocated</th><th>Mode</th><th>Remark</th><th>Status</th><th>Action</th></tr></thead>
+            <thead><tr><th>Bank Ref</th><th>Client</th><th>Amount</th><th>Unallocated</th><th>Mode</th><th>Remark</th><th>Status</th><th>Action</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
       </section>
 
-      <!-- Suspense Workbench -->
       <section id="section-suspense" class="view hidden">
         <div class="page-head">
           <h2>Suspense Reconciliation Workbench</h2>
@@ -260,7 +239,7 @@
           <div class="card">
             <h3>Unmatched Payments (Suspense Queue)</h3>
             <table id="suspense-table">
-              <thead><tr><th>ID</th><th>Ref</th><th>Amount</th><th>Remark</th><th>Select</th></tr></thead>
+              <thead><tr><th>Ref</th><th>Amount</th><th>Remark</th><th>Select</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -271,12 +250,12 @@
             <div id="suspense-actions" class="hidden" style="margin-top: 14px;">
               <h4>Manual Allocate to Invoice</h4>
               <form onsubmit="handleManualSplit(event)" class="form-row">
-                <div><label>Invoice ID</label><input type="number" id="split-invoice-id" required /></div>
-                <div><label>Amount (₹)</label><input type="number" id="split-amount" step="0.01" required /></div>
+                <div><label>Invoice</label><select id="split-invoice-id" required></select></div>
+                <div><label>Amount</label><input type="number" id="split-amount" step="0.01" required /></div>
                 <div class="align-end"><button type="submit" class="btn-primary">Link Payment</button></div>
               </form>
               <div class="form-actions" style="margin-top: 12px;">
-                <input type="number" id="park-client-id" placeholder="Client ID" style="width: 120px;" />
+                <select id="park-client-id"></select>
                 <button class="btn-secondary" onclick="handleParkCredit()">Park as Client Credit</button>
                 <button class="btn-danger" onclick="handleRefund()">Mark Refunded</button>
               </div>
@@ -285,14 +264,13 @@
         </div>
       </section>
 
-      <!-- AI & Aging Reports -->
       <section id="section-ai-reports" class="view hidden">
         <div class="page-head"><h2>AI Reconciliation Assistant &amp; Aging Reports</h2></div>
         <div class="two-col">
           <div class="card">
             <h3>Unstructured Bank Remark Parser</h3>
             <form onsubmit="handleParseRemark(event)">
-              <input id="ai-remark-input" placeholder='e.g., IMPS/88312/Acme partial inv102 minus 10% tds' required />
+              <input id="ai-remark-input" placeholder="Paste a bank remark" required />
               <button type="submit" class="btn-primary" style="margin-top: 10px;">Parse Remark</button>
             </form>
             <div id="ai-remark-output" class="callout hidden"></div>
@@ -300,7 +278,7 @@
           <div class="card">
             <h3>Ask AR Insights</h3>
             <form onsubmit="handleAskInsight(event)">
-              <input id="ai-question-input" placeholder="e.g., Summarize this month's collection health" required />
+              <input id="ai-question-input" placeholder="Ask about collections or overdue invoices" required />
               <button type="submit" class="btn-primary" style="margin-top: 10px;">Ask AI</button>
             </form>
             <div id="ai-insight-output" class="callout hidden"></div>
@@ -318,9 +296,44 @@
           </table>
         </div>
         <div class="card">
-          <h3>Immutable Audit Trail</h3>
+          <h3>Audit Trail</h3>
           <table id="audit-table">
-            <thead><tr><th>ID</th><th>Entity</th><th>Action</th><th>Details</th><th>User</th><th>Time</th></tr></thead>
+            <thead><tr><th>Entity</th><th>Action</th><th>Details</th><th>User</th><th>Time</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="section-settings" class="view hidden">
+        <div class="page-head"><h2>Application Settings</h2></div>
+        <div class="card">
+          <h3>Business Rules</h3>
+          <form id="settings-form" onsubmit="handleSaveSettings(event)" class="grid-form">
+            <div><label>Currency Symbol</label><input id="set-currency-symbol" required /></div>
+            <div><label>Currency Locale</label><input id="set-currency-locale" required /></div>
+            <div><label>Default Payment Terms (days)</label><input type="number" id="set-terms" min="1" required /></div>
+            <div><label>Default Credit Limit</label><input type="number" id="set-credit-limit" step="0.01" required /></div>
+            <div><label>Default Tax Rate (%)</label><input type="number" id="set-tax" step="0.01" required /></div>
+            <div><label>Match Tolerance</label><input type="number" id="set-tolerance" step="0.01" required /></div>
+            <div><label>Credit Note Auto-Approve Limit</label><input type="number" id="set-cn-limit" step="0.01" required /></div>
+            <div><label>Duplicate Window (hours)</label><input type="number" id="set-dup-hours" min="1" required /></div>
+            <div><label>Invoice Number Prefix</label><input id="set-inv-prefix" required /></div>
+            <div><label>Credit Note Prefix</label><input id="set-cn-prefix" required /></div>
+            <div><label>Aging Bucket 1 (days)</label><input type="number" id="set-bucket-1" min="1" required /></div>
+            <div><label>Aging Bucket 2 (days)</label><input type="number" id="set-bucket-2" min="2" required /></div>
+            <div><label>Dashboard Refresh (seconds)</label><input type="number" id="set-refresh" min="5" required /></div>
+            <button type="submit" class="btn-primary" id="settings-save-btn">Save Settings</button>
+          </form>
+        </div>
+        <div class="card">
+          <h3>Payment Modes</h3>
+          <form onsubmit="handleCreateLookup(event)" class="form-row">
+            <div><label>Code</label><input id="lookup-code" required /></div>
+            <div><label>Label</label><input id="lookup-label" required /></div>
+            <div class="align-end"><button type="submit" class="btn-primary" id="lookup-add-btn">Add Payment Mode</button></div>
+          </form>
+          <table id="lookups-table">
+            <thead><tr><th>Code</th><th>Label</th><th>Active</th><th>Action</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>

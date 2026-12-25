@@ -18,7 +18,7 @@ public class Payment {
     private BigDecimal unallocatedAmount;
     private BigDecimal tdsDeducted;
     private BigDecimal discountTaken;
-    private PaymentMode paymentMode;
+    private String paymentMode;
     private String bankRemark;
     private MatchStatus matchStatus;
     private Long createdBy;
@@ -51,8 +51,8 @@ public class Payment {
     public BigDecimal getDiscountTaken() { return discountTaken; }
     public void setDiscountTaken(BigDecimal discountTaken) { this.discountTaken = discountTaken; }
 
-    public PaymentMode getPaymentMode() { return paymentMode; }
-    public void setPaymentMode(PaymentMode paymentMode) { this.paymentMode = paymentMode; }
+    public String getPaymentMode() { return paymentMode; }
+    public void setPaymentMode(String paymentMode) { this.paymentMode = paymentMode; }
 
     public String getBankRemark() { return bankRemark; }
     public void setBankRemark(String bankRemark) { this.bankRemark = bankRemark; }

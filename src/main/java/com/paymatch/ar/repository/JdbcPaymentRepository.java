@@ -2,7 +2,6 @@ package com.paymatch.ar.repository;
 
 import com.paymatch.ar.model.MatchStatus;
 import com.paymatch.ar.model.Payment;
-import com.paymatch.ar.model.PaymentMode;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -40,7 +39,7 @@ public class JdbcPaymentRepository implements PaymentRepository {
         p.setUnallocatedAmount(rs.getBigDecimal("unallocated_amount"));
         p.setTdsDeducted(rs.getBigDecimal("tds_deducted"));
         p.setDiscountTaken(rs.getBigDecimal("discount_taken"));
-        p.setPaymentMode(PaymentMode.valueOf(rs.getString("payment_mode")));
+        p.setPaymentMode(rs.getString("payment_mode"));
         p.setBankRemark(rs.getString("bank_remark"));
         p.setMatchStatus(MatchStatus.valueOf(rs.getString("match_status")));
         p.setCreatedBy(rs.getLong("created_by"));
@@ -76,7 +75,7 @@ public class JdbcPaymentRepository implements PaymentRepository {
             ps.setBigDecimal(6, p.getUnallocatedAmount());
             ps.setBigDecimal(7, p.getTdsDeducted());
             ps.setBigDecimal(8, p.getDiscountTaken());
-            ps.setString(9, p.getPaymentMode().name());
+            ps.setString(9, p.getPaymentMode());
             ps.setString(10, p.getBankRemark());
             ps.setString(11, p.getMatchStatus().name());
             ps.setLong(12, p.getCreatedBy());
@@ -102,13 +101,13 @@ public class JdbcPaymentRepository implements PaymentRepository {
     }
 
     @Override
-    public boolean existsRecentDuplicate(Long clientId, BigDecimal amount, PaymentMode mode, int windowHours) {
+    public boolean existsRecentDuplicate(Long clientId, BigDecimal amount, String mode, int windowHours) {
         if (clientId == null) {
             return false;
         }
         String sql = "SELECT COUNT(*) FROM payments WHERE client_id = ? AND amount = ? AND payment_mode = ? "
                 + "AND created_at >= (NOW() - INTERVAL ? HOUR)";
-        Integer count = jdbcOperations.queryForObject(sql, Integer.class, clientId, amount, mode.name(), windowHours);
+        Integer count = jdbcOperations.queryForObject(sql, Integer.class, clientId, amount, mode, windowHours);
         return count != null && count > 0;
     }
 
