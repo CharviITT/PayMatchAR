@@ -30,3 +30,29 @@ INSERT IGNORE INTO invoice_lines (line_id, invoice_id, description, quantity, un
 (2, 2, 'Implementation Support', 1, 12000.00, 0.00, 12000.00),
 (3, 3, 'Managed Services', 1, 15000.00, 0.00, 15000.00),
 (4, 4, 'Store Analytics Setup', 1, 5000.00, 0.00, 5000.00);
+
+INSERT IGNORE INTO app_settings (setting_key, setting_value) VALUES
+('currency_symbol', '₹'),
+('currency_locale', 'en-IN'),
+('default_payment_terms_days', '30'),
+('default_credit_limit', '100000.00'),
+('default_tax_rate', '18.00'),
+('tolerance_amount', '10.00'),
+('credit_note_auto_limit', '5000.00'),
+('duplicate_window_hours', '24'),
+('invoice_number_prefix', 'INV'),
+('credit_note_number_prefix', 'CN'),
+('aging_bucket_1_days', '30'),
+('aging_bucket_2_days', '60'),
+('dashboard_refresh_seconds', '30');
+
+INSERT IGNORE INTO lookup_values (lookup_type, lookup_code, lookup_label, sort_order, is_active) VALUES
+('ROLE', 'FINANCE_ADMIN', 'Finance Admin', 1, TRUE),
+('ROLE', 'AR_CLERK', 'AR Clerk', 2, TRUE),
+('ROLE', 'AUDITOR', 'Auditor', 3, TRUE),
+('PAYMENT_MODE', 'NEFT', 'NEFT', 1, TRUE),
+('PAYMENT_MODE', 'IMPS', 'IMPS', 2, TRUE),
+('PAYMENT_MODE', 'UPI', 'UPI', 3, TRUE),
+('PAYMENT_MODE', 'WIRE', 'Wire', 4, TRUE),
+('PAYMENT_MODE', 'CHEQUE', 'Cheque', 5, TRUE),
+('PAYMENT_MODE', 'CASH', 'Cash', 6, TRUE);

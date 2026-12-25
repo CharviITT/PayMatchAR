@@ -37,17 +37,20 @@ public class InvoiceServiceImpl implements InvoiceService {
     private final AccountingPeriodService periodService;
     private final RuleEngine ruleEngine;
     private final AuditService auditService;
+    private final SettingsService settingsService;
 
     public InvoiceServiceImpl(InvoiceRepository invoiceRepository,
                               ClientRepository clientRepository,
                               AccountingPeriodService periodService,
                               RuleEngine ruleEngine,
-                              AuditService auditService) {
+                              AuditService auditService,
+                              SettingsService settingsService) {
         this.invoiceRepository = invoiceRepository;
         this.clientRepository = clientRepository;
         this.periodService = periodService;
         this.ruleEngine = ruleEngine;
         this.auditService = auditService;
+        this.settingsService = settingsService;
     }
 
     @Override
@@ -201,7 +204,7 @@ public class InvoiceServiceImpl implements InvoiceService {
                 throw new IllegalArgumentException("Each invoice line requires a description and positive unit price");
             }
             int qty = lineReq.quantity() != null && lineReq.quantity() > 0 ? lineReq.quantity() : 1;
-            BigDecimal taxRate = lineReq.taxRate() != null ? lineReq.taxRate() : BigDecimal.ZERO;
+            BigDecimal taxRate = lineReq.taxRate() != null ? lineReq.taxRate() : settingsService.getDefaultTaxRate();
             BigDecimal net = lineReq.unitPrice().multiply(BigDecimal.valueOf(qty));
             BigDecimal tax = net.multiply(taxRate).divide(HUNDRED, 2, RoundingMode.HALF_UP);
             BigDecimal lineTotal = net.add(tax);
@@ -238,7 +241,7 @@ public class InvoiceServiceImpl implements InvoiceService {
 
     private String generateInvoiceNumber(LocalDate date) {
         int sequence = invoiceRepository.nextSequenceForYear(date.getYear());
-        return String.format("INV-%d-%04d", date.getYear(), sequence);
+        return String.format("%s-%d-%04d", settingsService.getInvoiceNumberPrefix(), date.getYear(), sequence);
     }
 
     private Invoice findOrThrow(Long invoiceId) {

@@ -31,7 +31,7 @@ class AccountingPeriodServiceTest {
         periodRepository = mock(AccountingPeriodRepository.class);
         RuleEngine ruleEngine = new RuleEngine(
                 new PeriodLockRule(), new CreditLimitRule(), new DuplicatePaymentRule(),
-                new ToleranceRule(new BigDecimal("10.00")), new HoldExclusionRule());
+                new ToleranceRule(TestSettings.defaults()), new HoldExclusionRule());
         periodService = new AccountingPeriodServiceImpl(periodRepository, ruleEngine, mock(AuditService.class));
     }
 

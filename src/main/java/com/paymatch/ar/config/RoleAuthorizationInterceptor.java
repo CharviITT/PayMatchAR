@@ -85,6 +85,15 @@ public class RoleAuthorizationInterceptor implements HandlerInterceptor {
                 && method.equals("PATCH")) {
             return true;
         }
+        if (path.equals("/api/settings") && method.equals("PUT")) {
+            return true;
+        }
+        if (path.equals("/api/lookups") && method.equals("POST")) {
+            return true;
+        }
+        if (path.startsWith("/api/lookups/") && path.endsWith("/status") && method.equals("PATCH")) {
+            return true;
+        }
         return false;
     }
 

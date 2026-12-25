@@ -13,7 +13,6 @@ import com.paymatch.ar.repository.InvoiceRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,19 +26,19 @@ public class CreditNoteServiceImpl implements CreditNoteService {
     private final InvoiceRepository invoiceRepository;
     private final AccountingPeriodService periodService;
     private final AuditService auditService;
-    private final BigDecimal autoApproveLimit;
+    private final SettingsService settingsService;
 
     public CreditNoteServiceImpl(
             CreditNoteRepository creditNoteRepository,
             InvoiceRepository invoiceRepository,
             AccountingPeriodService periodService,
             AuditService auditService,
-            @Value("${paymatch.rules.credit-note-auto-limit:5000.00}") BigDecimal autoApproveLimit) {
+            SettingsService settingsService) {
         this.creditNoteRepository = creditNoteRepository;
         this.invoiceRepository = invoiceRepository;
         this.periodService = periodService;
         this.auditService = auditService;
-        this.autoApproveLimit = autoApproveLimit;
+        this.settingsService = settingsService;
     }
 
     @Override
@@ -58,7 +57,7 @@ public class CreditNoteServiceImpl implements CreditNoteService {
             throw new BusinessRuleException("Credit Note amount exceeds invoice outstanding balance");
         }
 
-        boolean autoApprove = request.amount().compareTo(autoApproveLimit) <= 0;
+        boolean autoApprove = request.amount().compareTo(settingsService.getCreditNoteAutoLimit()) <= 0;
         CreditNote cn = new CreditNote();
         cn.setCreditNoteNumber(nextCreditNoteNumber());
         cn.setInvoiceId(invoice.getInvoiceId());
@@ -145,7 +144,7 @@ public class CreditNoteServiceImpl implements CreditNoteService {
 
     private String nextCreditNoteNumber() {
         int next = creditNoteRepository.findAll().size() + 1;
-        return String.format("CN-%d-%04d", LocalDate.now().getYear(), next);
+        return String.format("%s-%d-%04d", settingsService.getCreditNoteNumberPrefix(), LocalDate.now().getYear(), next);
     }
 
     private void validateRequest(CreateCreditNoteRequest request) {

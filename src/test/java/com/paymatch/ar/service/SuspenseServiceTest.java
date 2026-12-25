@@ -16,7 +16,6 @@ import com.paymatch.ar.model.Invoice;
 import com.paymatch.ar.model.InvoiceStatus;
 import com.paymatch.ar.model.MatchStatus;
 import com.paymatch.ar.model.Payment;
-import com.paymatch.ar.model.PaymentMode;
 import com.paymatch.ar.repository.ClientRepository;
 import com.paymatch.ar.repository.InvoiceRepository;
 import com.paymatch.ar.repository.PaymentAllocationRepository;
@@ -56,7 +55,7 @@ class SuspenseServiceTest {
         payment.setAmount(new BigDecimal("10000.00"));
         payment.setAllocatedAmount(BigDecimal.ZERO);
         payment.setUnallocatedAmount(new BigDecimal("10000.00"));
-        payment.setPaymentMode(PaymentMode.NEFT);
+        payment.setPaymentMode("NEFT");
         payment.setMatchStatus(MatchStatus.SUSPENSE);
 
         Invoice inv1 = buildInvoice(1L, "INV-1", "4000.00");

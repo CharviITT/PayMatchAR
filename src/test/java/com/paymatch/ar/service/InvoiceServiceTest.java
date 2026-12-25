@@ -45,9 +45,10 @@ class InvoiceServiceTest {
         periodService = mock(AccountingPeriodService.class);
         RuleEngine ruleEngine = new RuleEngine(
                 new PeriodLockRule(), new CreditLimitRule(), new DuplicatePaymentRule(),
-                new ToleranceRule(new BigDecimal("10.00")), new HoldExclusionRule());
+                new ToleranceRule(TestSettings.defaults()), new HoldExclusionRule());
         invoiceService = new InvoiceServiceImpl(
-                invoiceRepository, clientRepository, periodService, ruleEngine, mock(AuditService.class));
+                invoiceRepository, clientRepository, periodService, ruleEngine, mock(AuditService.class),
+                TestSettings.defaults());
     }
 
     @Test

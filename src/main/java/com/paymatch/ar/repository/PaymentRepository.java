@@ -2,7 +2,6 @@ package com.paymatch.ar.repository;
 
 import com.paymatch.ar.model.MatchStatus;
 import com.paymatch.ar.model.Payment;
-import com.paymatch.ar.model.PaymentMode;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -18,7 +17,7 @@ public interface PaymentRepository {
 
     Optional<Payment> findByBankReference(String bankReference);
 
-    boolean existsRecentDuplicate(Long clientId, BigDecimal amount, PaymentMode mode, int windowHours);
+    boolean existsRecentDuplicate(Long clientId, BigDecimal amount, String mode, int windowHours);
 
     List<Payment> findAll();
 

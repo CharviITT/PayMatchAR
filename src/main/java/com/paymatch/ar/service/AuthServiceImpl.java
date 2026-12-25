@@ -24,15 +24,18 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordHasher passwordHasher;
     private final SessionRegistry sessionRegistry;
     private final AuditService auditService;
+    private final SettingsService settingsService;
 
     public AuthServiceImpl(UserRepository userRepository,
                            PasswordHasher passwordHasher,
                            SessionRegistry sessionRegistry,
-                           AuditService auditService) {
+                           AuditService auditService,
+                           SettingsService settingsService) {
         this.userRepository = userRepository;
         this.passwordHasher = passwordHasher;
         this.sessionRegistry = sessionRegistry;
         this.auditService = auditService;
+        this.settingsService = settingsService;
     }
 
     @Override
@@ -44,6 +47,9 @@ public class AuthServiceImpl implements AuthService {
         }
         if (bootstrap && request.role() != Role.FINANCE_ADMIN) {
             throw new AccessDeniedException("The first account must be a FINANCE_ADMIN");
+        }
+        if (!settingsService.isActiveLookup("ROLE", request.role().name())) {
+            throw new AccessDeniedException("Role is not available: " + request.role());
         }
 
         String normalizedEmail = request.email().trim().toLowerCase();

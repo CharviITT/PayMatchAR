@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS payments (
     unallocated_amount DECIMAL(15, 2) NOT NULL,
     tds_deducted DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
     discount_taken DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
-    payment_mode ENUM('NEFT', 'IMPS', 'UPI', 'WIRE', 'CHEQUE', 'CASH') NOT NULL,
+    payment_mode VARCHAR(40) NOT NULL,
     bank_remark VARCHAR(255),
     match_status ENUM('UNMATCHED', 'MATCHED', 'PARTIALLY_ALLOCATED', 'OVERPAID_TO_CREDIT', 'SUSPENSE', 'REFUNDED') NOT NULL DEFAULT 'UNMATCHED',
     created_by BIGINT NOT NULL,
@@ -132,3 +132,23 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     performed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_audit_user FOREIGN KEY (performed_by) REFERENCES users(user_id)
 );
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    setting_key VARCHAR(80) PRIMARY KEY,
+    setting_value VARCHAR(255) NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    updated_by BIGINT NULL,
+    CONSTRAINT fk_setting_user FOREIGN KEY (updated_by) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS lookup_values (
+    lookup_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    lookup_type VARCHAR(40) NOT NULL,
+    lookup_code VARCHAR(60) NOT NULL,
+    lookup_label VARCHAR(120) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    UNIQUE KEY uk_lookup_type_code (lookup_type, lookup_code)
+);
+
+ALTER TABLE payments MODIFY COLUMN payment_mode VARCHAR(40) NOT NULL;

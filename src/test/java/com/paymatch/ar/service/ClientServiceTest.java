@@ -26,7 +26,8 @@ class ClientServiceTest {
     void setUp() {
         clientRepository = mock(ClientRepository.class);
         clientService = new ClientServiceImpl(
-                clientRepository, mock(InvoiceRepository.class), mock(InvoiceService.class), mock(AuditService.class));
+                clientRepository, mock(InvoiceRepository.class), mock(InvoiceService.class),
+                mock(AuditService.class), TestSettings.defaults());
     }
 
     @Test

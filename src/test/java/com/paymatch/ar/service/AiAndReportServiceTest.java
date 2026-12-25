@@ -31,7 +31,7 @@ class AiAndReportServiceTest {
 
     @Test
     void ruleBasedParserExtractsClientInvoicesAndTds() {
-        RuleBasedFallbackAdapter adapter = new RuleBasedFallbackAdapter();
+        RuleBasedFallbackAdapter adapter = new RuleBasedFallbackAdapter(TestSettings.defaults());
         Client acme = new Client(101L, "ACME-01", "Acme Tech Pvt Ltd", "a@acme.in", "+919876543210",
                 null, 30, new BigDecimal("250000.00"), BigDecimal.ZERO, null);
 
@@ -47,7 +47,7 @@ class AiAndReportServiceTest {
 
     @Test
     void ruleBasedAdvisorRanksExactMatchFirst() {
-        RuleBasedFallbackAdapter adapter = new RuleBasedFallbackAdapter();
+        RuleBasedFallbackAdapter adapter = new RuleBasedFallbackAdapter(TestSettings.defaults());
         Payment payment = new Payment();
         payment.setUnallocatedAmount(new BigDecimal("15000.00"));
         payment.setBankRemark("NEFT Acme half");
@@ -86,10 +86,11 @@ class AiAndReportServiceTest {
                 mock(CreditNoteRepository.class),
                 mock(AccountingPeriodRepository.class),
                 mock(ClientRepository.class),
-                new RuleBasedFallbackAdapter(),
+                new RuleBasedFallbackAdapter(TestSettings.defaults()),
                 List.of(new ConsoleNotificationService(), new EmailNotificationService(), new WhatsAppNotificationService()),
                 new WhatsAppNotificationService(),
-                mock(AuditService.class)
+                mock(AuditService.class),
+                TestSettings.defaults()
         );
 
         AgingReportResponse report = reportService.buildAgingReport();
