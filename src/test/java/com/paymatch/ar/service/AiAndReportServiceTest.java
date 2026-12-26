@@ -46,6 +46,31 @@ class AiAndReportServiceTest {
     }
 
     @Test
+    void ruleBasedParserKeepsFullInvoiceNumberIntact() {
+        RuleBasedFallbackAdapter adapter = new RuleBasedFallbackAdapter(TestSettings.defaults());
+        RemarkParseResult result = adapter.parseBankRemark("NEFT ACME INV-2026-0101 11800", List.of());
+
+        assertEquals(List.of("INV-2026-0101"), result.invoiceNumbers());
+    }
+
+    @Test
+    void ruleBasedAdvisorSkipsOnHoldInvoices() {
+        RuleBasedFallbackAdapter adapter = new RuleBasedFallbackAdapter(TestSettings.defaults());
+        Payment payment = new Payment();
+        payment.setUnallocatedAmount(new BigDecimal("777.00"));
+        payment.setBankRemark("unknown deposit");
+
+        Invoice held = buildInvoice(2L, "INV-2026-0102", 101L, LocalDate.now().minusDays(5), "12000.00");
+        held.setHoldStatus(com.paymatch.ar.model.HoldStatus.ON_HOLD);
+        Invoice open = buildInvoice(3L, "INV-2026-0103", 101L, LocalDate.now().minusDays(4), "15000.00");
+
+        List<MatchCandidate> candidates = adapter.suggestMatches(payment, List.of(held, open), List.of());
+
+        assertEquals(1, candidates.size());
+        assertEquals("INV-2026-0103", candidates.get(0).invoiceNumber());
+    }
+
+    @Test
     void ruleBasedAdvisorRanksExactMatchFirst() {
         RuleBasedFallbackAdapter adapter = new RuleBasedFallbackAdapter(TestSettings.defaults());
         Payment payment = new Payment();
@@ -100,6 +125,42 @@ class AiAndReportServiceTest {
         assertEquals(new BigDecimal("2000.00"), report.bucketTotals().get("1_30_DAYS"));
         assertEquals(new BigDecimal("3000.00"), report.bucketTotals().get("31_60_DAYS"));
         assertEquals(new BigDecimal("4000.00"), report.bucketTotals().get("60_PLUS_DAYS"));
+    }
+
+    @Test
+    void dashboardUsesPeriodCoveringToday() {
+        InvoiceRepository invoiceRepo = mock(InvoiceRepository.class);
+        PaymentRepository paymentRepo = mock(PaymentRepository.class);
+        CreditNoteRepository creditNoteRepo = mock(CreditNoteRepository.class);
+        AccountingPeriodRepository periodRepo = mock(AccountingPeriodRepository.class);
+        when(invoiceRepo.findAll()).thenReturn(List.of());
+        when(paymentRepo.findByMatchStatus(com.paymatch.ar.model.MatchStatus.SUSPENSE)).thenReturn(List.of());
+        when(creditNoteRepo.findByStatus(com.paymatch.ar.model.CreditNoteStatus.PENDING_APPROVAL)).thenReturn(List.of());
+
+        com.paymatch.ar.model.AccountingPeriod current = new com.paymatch.ar.model.AccountingPeriod(
+                2L, "2026-12", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31),
+                com.paymatch.ar.model.PeriodStatus.OPEN, null, null);
+        com.paymatch.ar.model.AccountingPeriod future = new com.paymatch.ar.model.AccountingPeriod(
+                3L, "2027-01", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 31),
+                com.paymatch.ar.model.PeriodStatus.OPEN, null, null);
+        when(periodRepo.findByDate(LocalDate.now())).thenReturn(java.util.Optional.of(current));
+        when(periodRepo.findAll()).thenReturn(List.of(future, current));
+
+        ReportService reportService = new ReportServiceImpl(
+                invoiceRepo,
+                paymentRepo,
+                creditNoteRepo,
+                periodRepo,
+                mock(ClientRepository.class),
+                new RuleBasedFallbackAdapter(TestSettings.defaults()),
+                List.of(new ConsoleNotificationService(), new EmailNotificationService(), new WhatsAppNotificationService()),
+                new WhatsAppNotificationService(),
+                mock(AuditService.class),
+                TestSettings.defaults()
+        );
+
+        assertEquals("2026-12", reportService.buildDashboardSummary().activePeriodCode());
+        assertEquals("OPEN", reportService.buildDashboardSummary().activePeriodStatus());
     }
 
     private Invoice buildInvoice(Long id, String num, Long clientId, LocalDate dueDate, String outstanding) {

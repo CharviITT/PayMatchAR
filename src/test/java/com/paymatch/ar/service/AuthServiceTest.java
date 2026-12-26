@@ -20,6 +20,8 @@ import com.paymatch.ar.repository.UserRepository;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class AuthServiceTest {
 
@@ -97,6 +99,57 @@ class AuthServiceTest {
 
         assertEquals("AUTHENTICATED", response.status());
         assertEquals(Role.FINANCE_ADMIN, response.role());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "1,Aarav Sharma,admin@paymatch.local,FINANCE_ADMIN",
+            "2,Meenakshi Rao,clerk@paymatch.local,AR_CLERK",
+            "3,Vikram Patel,auditor@paymatch.local,AUDITOR"
+    })
+    void eachPersonaCanSignInWithValidCredentials(Long userId, String name, String email, Role role) {
+        User user = new User(userId, name, email, passwordHasher.hash("Password123"), role, true, null);
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(user));
+
+        AuthResponse response = authService.login(new LoginRequest(email, "Password123"));
+
+        assertEquals("AUTHENTICATED", response.status());
+        assertEquals(role, response.role());
+        assertEquals(userId, response.userId());
+    }
+
+    @Test
+    void loginRejectsWrongPasswordForAnyPersona() {
+        User user = new User(2L, "Meenakshi Rao", "clerk@paymatch.local",
+                passwordHasher.hash("Password123"), Role.AR_CLERK, true, null);
+        when(userRepository.findByEmail("clerk@paymatch.local")).thenReturn(Optional.of(user));
+
+        assertThrows(AuthenticationException.class,
+                () -> authService.login(new LoginRequest("clerk@paymatch.local", "wrong-password")));
+    }
+
+    @Test
+    void auditorCannotRegisterStaff() {
+        RegisterRequest request = new RegisterRequest("New Clerk", "new@paymatch.local", "Pass123", Role.AR_CLERK);
+        when(userRepository.count()).thenReturn(3L);
+
+        assertThrows(AccessDeniedException.class, () -> authService.register(request, 3L, Role.AUDITOR));
+    }
+
+    @Test
+    void adminCanRegisterAuditorAfterBootstrap() {
+        RegisterRequest request = new RegisterRequest("Vikram Patel", "auditor@paymatch.local", "Pass123", Role.AUDITOR);
+        when(userRepository.count()).thenReturn(1L);
+        when(userRepository.findByEmail("auditor@paymatch.local")).thenReturn(Optional.empty());
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setUserId(3L);
+            return u;
+        });
+
+        UserResponse response = authService.register(request, 1L, Role.FINANCE_ADMIN);
+
+        assertEquals(Role.AUDITOR, response.role());
     }
 
     @Test
