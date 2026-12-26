@@ -131,4 +131,44 @@ class PaymentServiceTest {
         assertEquals(1, summary.autoMatched());
         assertEquals(1, summary.rejectedDuplicateOrInvalid());
     }
+
+    @Test
+    void importCsvSkipsUtf8BomHeader() {
+        String csv = "\uFEFFbank_reference,client_id,date,amount,mode,remark\n"
+                + "NEFT-BOM,101,2026-12-10,5000.00,NEFT,INV-1\n";
+
+        when(paymentRepository.findByBankReference("NEFT-BOM")).thenReturn(Optional.empty());
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> {
+            Payment p = inv.getArgument(0);
+            p.setPaymentId(88L);
+            return p;
+        });
+        when(reconciliationService.reconcilePayment(88L, 2L)).thenReturn(
+                new ReconciliationResult(88L, "NEFT-BOM", List.of(), List.of(), BigDecimal.ZERO, MatchStatus.MATCHED));
+
+        CsvImportSummary summary = paymentService.importCsv(
+                new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)), 2L);
+
+        assertEquals(1, summary.totalRows());
+        assertEquals(1, summary.autoMatched());
+        assertEquals(0, summary.rejectedDuplicateOrInvalid());
+    }
+
+    @Test
+    void recordPaymentRejectsInactivePaymentMode() {
+        SettingsService settings = TestSettings.defaults();
+        when(settings.isActiveLookup("PAYMENT_MODE", "BITCOIN")).thenReturn(false);
+        RuleEngine ruleEngine = new RuleEngine(
+                new PeriodLockRule(), new CreditLimitRule(), new DuplicatePaymentRule(),
+                new ToleranceRule(settings), new HoldExclusionRule());
+        paymentService = new PaymentServiceImpl(
+                paymentRepository, periodService, reconciliationService, ruleEngine,
+                mock(AuditService.class), settings, txManager);
+
+        assertThrows(com.paymatch.ar.exception.BusinessRuleException.class, () -> paymentService.recordPayment(
+                new RecordPaymentRequest(
+                        "BTC-1", 101L, LocalDate.of(2026, 12, 10),
+                        new BigDecimal("5000.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                        "BITCOIN", "remark", 2L)));
+    }
 }

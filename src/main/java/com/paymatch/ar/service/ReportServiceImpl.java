@@ -13,6 +13,7 @@ import com.paymatch.ar.model.Invoice;
 import com.paymatch.ar.model.InvoiceStatus;
 import com.paymatch.ar.model.MatchStatus;
 import com.paymatch.ar.model.Payment;
+import com.paymatch.ar.model.PeriodStatus;
 import com.paymatch.ar.repository.AccountingPeriodRepository;
 import com.paymatch.ar.repository.ClientRepository;
 import com.paymatch.ar.repository.CreditNoteRepository;
@@ -145,7 +146,11 @@ public class ReportServiceImpl implements ReportService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         long pendingApprovals = creditNoteRepository.findByStatus(CreditNoteStatus.PENDING_APPROVAL).size();
-        AccountingPeriod activePeriod = periodRepository.findAll().stream().findFirst().orElse(null);
+        AccountingPeriod activePeriod = periodRepository.findByDate(today).orElseGet(() ->
+                periodRepository.findAll().stream()
+                        .filter(period -> period.getStatus() == PeriodStatus.OPEN)
+                        .findFirst()
+                        .orElse(null));
 
         return new DashboardSummaryResponse(
                 totalOpen,

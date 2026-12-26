@@ -37,7 +37,7 @@ body {
 .auth-card {
   background: var(--surface);
   width: 100%;
-  max-width: 420px;
+  max-width: 460px;
   border-radius: 12px;
   padding: 28px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
@@ -85,6 +85,7 @@ body {
 
 /* App Shell */
 .app-shell { display: flex; min-height: 100vh; }
+.table-wrap { overflow-x: auto; }
 .sidebar {
   width: 235px;
   background: var(--primary-dark);
@@ -143,6 +144,7 @@ body {
   border-radius: 10px;
   padding: 16px 18px;
   margin-bottom: 16px;
+  overflow-x: auto;
 }
 .card h3 { margin: 0 0 12px; color: var(--primary); font-size: 15px; }
 .card h4 { margin: 10px 0 8px; color: var(--primary-dark); font-size: 13.5px; }
@@ -283,7 +285,40 @@ tr:hover td { background: #fafcfd; }
 .toast.err { background: var(--danger); }
 
 .invoice-line { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px dashed var(--border); }
+.persona-help { margin: 16px 0 8px; text-align: center; }
+.persona-grid { display: grid; gap: 8px; }
+.persona-card {
+  text-align: left;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.persona-card strong { display: block; color: var(--primary); }
+.persona-card span { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.persona-card:hover { border-color: var(--primary); background: var(--primary-light); }
+.role-banner {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--primary-light);
+  color: var(--primary-dark);
+  font-size: 13px;
+}
+.role-banner.readonly { background: #fef3c7; color: var(--warning); }
 .bar-row { margin-bottom: 10px; }
 .bar-label { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 3px; }
 .bar-track { background: #e2e8f0; height: 8px; border-radius: 6px; overflow: hidden; }
 .bar-fill { background: var(--primary); height: 100%; }
+
+@media (max-width: 900px) {
+  .app-shell { flex-direction: column; }
+  .sidebar { width: 100%; }
+  #nav-menu { flex-direction: row; flex-wrap: wrap; }
+  .content { padding: 16px; }
+  .two-col, .grid-form { grid-template-columns: 1fr; }
+  .span-2 { grid-column: span 1; }
+  .page-head { flex-wrap: wrap; gap: 10px; }
+  table { min-width: 640px; }
+}

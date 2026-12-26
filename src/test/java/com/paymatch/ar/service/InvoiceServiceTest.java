@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 import com.paymatch.ar.dto.CreateInvoiceRequest;
 import com.paymatch.ar.dto.InvoiceLineRequest;
 import com.paymatch.ar.dto.InvoiceResponse;
+import com.paymatch.ar.dto.UpdateInvoiceRequest;
+import com.paymatch.ar.exception.BusinessRuleException;
 import com.paymatch.ar.exception.CreditLimitExceededException;
 import com.paymatch.ar.model.AccountingPeriod;
 import com.paymatch.ar.model.Client;
@@ -100,5 +102,52 @@ class InvoiceServiceTest {
         );
 
         assertThrows(CreditLimitExceededException.class, () -> invoiceService.createInvoice(request));
+    }
+
+    @Test
+    void clerkCanSaveDraftAndAdminCanPlaceHold() {
+        Client client = new Client(101L, "ACME-01", "Acme Tech", "a@acme.in", null, null,
+                30, new BigDecimal("100000.00"), BigDecimal.ZERO, null);
+        AccountingPeriod period = new AccountingPeriod(2L, "2026-12",
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), PeriodStatus.OPEN, null, null);
+        when(clientRepository.findById(101L)).thenReturn(Optional.of(client));
+        when(periodService.requireOpenPeriodForDate(any())).thenReturn(period);
+        when(invoiceRepository.nextSequenceForYear(2026)).thenReturn(8);
+        when(invoiceRepository.save(any(Invoice.class))).thenAnswer(inv -> {
+            Invoice saved = inv.getArgument(0);
+            saved.setInvoiceId(8L);
+            return saved;
+        });
+
+        InvoiceResponse draft = invoiceService.createInvoice(new CreateInvoiceRequest(
+                101L, LocalDate.of(2026, 12, 5), "PO-8", BigDecimal.ZERO, 2L, false,
+                List.of(new InvoiceLineRequest("Draft work", 1, new BigDecimal("2000.00"), BigDecimal.ZERO))));
+        assertEquals(InvoiceStatus.DRAFT, draft.status());
+
+        Invoice posted = new Invoice();
+        posted.setInvoiceId(8L);
+        posted.setInvoiceNumber("INV-2026-0008");
+        posted.setStatus(InvoiceStatus.POSTED);
+        posted.setHoldStatus(HoldStatus.NONE);
+        posted.setOutstandingAmount(new BigDecimal("2000.00"));
+        posted.setLines(List.of());
+        when(invoiceRepository.findById(8L)).thenReturn(Optional.of(posted));
+
+        InvoiceResponse held = invoiceService.placeOnHold(8L, "Disputed line item", 1L);
+        assertEquals(HoldStatus.ON_HOLD, held.holdStatus());
+    }
+
+    @Test
+    void updateDraftRejectsPostedInvoice() {
+        Invoice posted = new Invoice();
+        posted.setInvoiceId(10L);
+        posted.setStatus(InvoiceStatus.POSTED);
+        when(invoiceRepository.findById(10L)).thenReturn(Optional.of(posted));
+
+        assertThrows(BusinessRuleException.class, () -> invoiceService.updateDraft(
+                10L,
+                new UpdateInvoiceRequest(LocalDate.of(2026, 12, 1), "PO-1", BigDecimal.ZERO,
+                        List.of(new InvoiceLineRequest("Updated", 1, new BigDecimal("1000.00"), BigDecimal.ZERO))),
+                2L));
     }
 }

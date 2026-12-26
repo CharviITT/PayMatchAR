@@ -2,6 +2,7 @@ const API = '';
 let currentUser = null;
 let selectedSuspensePaymentId = null;
 let pendingHoldInvoiceId = null;
+let lastLedgerClientId = null;
 let dashboardTimer = null;
 let meta = { settings: {}, lookups: {} };
 let cache = { clients: [], invoices: [], users: [] };
@@ -41,6 +42,53 @@ function roleLabel(role) {
   return match ? match.lookupLabel : role;
 }
 
+function canWrite() {
+  return currentUser && currentUser.role !== 'AUDITOR';
+}
+
+function isAdmin() {
+  return currentUser && currentUser.role === 'FINANCE_ADMIN';
+}
+
+function applyRoleUi() {
+  const write = canWrite();
+  const admin = isAdmin();
+  document.querySelectorAll('.write-only').forEach(el => {
+    if (el.id === 'suspense-actions') return;
+    el.classList.toggle('hidden', !write);
+  });
+  document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !admin));
+  const suspenseActions = document.getElementById('suspense-actions');
+  if (suspenseActions) {
+    suspenseActions.classList.toggle('hidden', !(write && selectedSuspensePaymentId));
+  }
+  const banner = document.getElementById('role-banner');
+  if (!currentUser) {
+    banner.classList.add('hidden');
+    return;
+  }
+  banner.classList.remove('hidden');
+  banner.classList.toggle('readonly', currentUser.role === 'AUDITOR');
+  if (currentUser.role === 'FINANCE_ADMIN') {
+    banner.textContent = 'Signed in as Finance Admin. You can manage periods, staff, approvals, and settings.';
+  } else if (currentUser.role === 'AR_CLERK') {
+    banner.textContent = 'Signed in as AR Clerk. You can manage clients, invoices, payments, and matching.';
+  } else {
+    banner.textContent = 'Signed in as Auditor. This workspace is read-only.';
+  }
+}
+
+async function loginAsPersona(persona) {
+  const accounts = {
+    admin: 'admin@paymatch.local',
+    clerk: 'clerk@paymatch.local',
+    auditor: 'auditor@paymatch.local'
+  };
+  document.getElementById('login-email').value = accounts[persona];
+  document.getElementById('login-password').value = 'Password123';
+  document.getElementById('login-form').requestSubmit();
+}
+
 function showToast(msg, isError = false) {
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -59,7 +107,11 @@ async function apiFetch(path, options = {}) {
   }
   const res = await fetch(API + path, { ...options, headers });
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data = null;
+  if (text) {
+    try { data = JSON.parse(text); }
+    catch (_) { data = { message: text }; }
+  }
   if (!res.ok) {
     throw new Error((data && data.message) || `Request failed (${res.status})`);
   }
@@ -120,6 +172,7 @@ function populateClientDropdowns() {
 function openInvoices(clientId) {
   return cache.invoices.filter(inv =>
     inv.outstandingAmount > 0 && inv.status !== 'DRAFT' && inv.status !== 'CANCELLED'
+    && inv.holdStatus !== 'ON_HOLD'
     && (!clientId || String(inv.clientId) === String(clientId)));
 }
 
@@ -210,8 +263,39 @@ async function handleRegister(e) {
   } catch (err) { showToast(err.message, true); }
 }
 
+function clearAuthFeedback() {
+  const fb = document.getElementById('auth-feedback');
+  fb.textContent = '';
+  fb.className = 'feedback hidden';
+}
+
+function resetWorkspaceState() {
+  selectedSuspensePaymentId = null;
+  pendingHoldInvoiceId = null;
+  lastLedgerClientId = null;
+  document.querySelectorAll('form').forEach(form => form.reset());
+  ['hold-box', 'reminder-box', 'client-ledger', 'csv-result', 'match-result',
+    'ai-remark-output', 'ai-insight-output', 'toast'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.add('hidden');
+    if (id !== 'toast') el.innerHTML = '';
+  });
+  const suspenseSelected = document.getElementById('suspense-selected');
+  if (suspenseSelected) {
+    suspenseSelected.textContent = 'Select a payment from the left queue to inspect AI match candidates or resolve manually.';
+  }
+  const aiCandidates = document.getElementById('ai-candidates');
+  if (aiCandidates) aiCandidates.innerHTML = '';
+  const suspenseActions = document.getElementById('suspense-actions');
+  if (suspenseActions) suspenseActions.classList.add('hidden');
+  resetInvoiceForm();
+}
+
 async function enterApp(user) {
   currentUser = user;
+  clearAuthFeedback();
+  resetWorkspaceState();
   document.getElementById('user-name').textContent = user.fullName;
   document.getElementById('user-role').textContent = roleLabel(user.role);
   document.getElementById('auth-view').classList.add('hidden');
@@ -221,6 +305,7 @@ async function enterApp(user) {
   document.getElementById('pay-date').value = today;
   await loadMeta();
   document.getElementById('user-role').textContent = roleLabel(user.role);
+  applyRoleUi();
   resetInvoiceForm();
   navigate('dashboard');
   startDashboardRefresh();
@@ -244,6 +329,10 @@ async function logout() {
     } catch (_) {}
   }
   currentUser = null;
+  resetWorkspaceState();
+  clearAuthFeedback();
+  document.getElementById('login-password').value = '';
+  document.getElementById('role-banner').classList.add('hidden');
   document.getElementById('app-shell').classList.add('hidden');
   document.getElementById('auth-view').classList.remove('hidden');
 }
@@ -271,6 +360,7 @@ function navigate(section) {
   document.getElementById('section-' + section).classList.remove('hidden');
   document.querySelectorAll('#nav-menu button').forEach(b =>
     b.classList.toggle('active', b.dataset.section === section));
+  applyRoleUi();
 
   if (section === 'dashboard') loadDashboard();
   if (section === 'periods') loadPeriodsAndStaff();
@@ -321,7 +411,7 @@ async function loadPeriodsAndStaff() {
         <td><strong>${p.periodCode}</strong></td>
         <td>${p.startDate} to ${p.endDate}</td>
         <td><span class="badge ${badgeClass(p.status)}">${p.status}</span></td>
-        <td>${p.status === 'OPEN'
+        <td>${!isAdmin() ? '-' : p.status === 'OPEN'
           ? `<button class="btn-danger btn-sm" onclick="togglePeriod(${p.periodId}, 'close')">Close</button>`
           : `<button class="btn-secondary btn-sm" onclick="togglePeriod(${p.periodId}, 'reopen')">Reopen</button>`}</td>
       </tr>`).join('');
@@ -330,7 +420,7 @@ async function loadPeriodsAndStaff() {
       <tr>
         <td>${u.fullName}</td><td>${u.email}</td><td><span class="badge info">${roleLabel(u.role)}</span></td>
         <td><span class="badge ${badgeClass(String(u.active).toUpperCase())}">${u.active ? 'YES' : 'NO'}</span></td>
-        <td><button class="btn-secondary btn-sm" onclick="toggleUser(${u.userId}, ${!u.active})">${u.active ? 'Deactivate' : 'Activate'}</button></td>
+        <td>${isAdmin() ? `<button class="btn-secondary btn-sm" onclick="toggleUser(${u.userId}, ${!u.active})">${u.active ? 'Deactivate' : 'Activate'}</button>` : '-'}</td>
       </tr>`).join('');
   } catch (err) { showToast(err.message, true); }
 }
@@ -355,7 +445,7 @@ async function togglePeriod(id, action) {
   try {
     const url = action === 'close' ? `/api/periods/${id}/close` : `/api/periods/${id}/reopen`;
     await apiFetch(url, { method: 'PATCH' });
-    showToast(`Period ${action}d`);
+    showToast(action === 'close' ? 'Period closed' : 'Period reopened');
     loadPeriodsAndStaff();
   } catch (err) { showToast(err.message, true); }
 }
@@ -379,11 +469,15 @@ async function loadClients() {
         <td><strong>${money(c.onAccountCredit)}</strong></td>
         <td><button class="btn-secondary btn-sm" onclick="loadClientLedger(${c.clientId})">View Ledger</button></td>
       </tr>`).join('');
+    if (lastLedgerClientId) {
+      await loadClientLedger(lastLedgerClientId);
+    }
   } catch (err) { showToast(err.message, true); }
 }
 
 async function loadClientLedger(clientId) {
   try {
+    lastLedgerClientId = clientId;
     const ledger = await apiFetch(`/api/clients/${clientId}/ledger`);
     const box = document.getElementById('client-ledger');
     const invoices = (ledger.openInvoices || []).map(inv =>
@@ -423,6 +517,7 @@ async function handleApplyCredit(e) {
     const amt = document.getElementById('apply-credit-amount').value;
     await apiFetch(`/api/suspense/apply-credit?clientId=${cId}&invoiceId=${iId}&amount=${amt}`, { method: 'POST' });
     showToast('On-Account Credit applied to invoice');
+    lastLedgerClientId = Number(cId);
     loadClients();
   } catch (err) { showToast(err.message, true); }
 }
@@ -440,13 +535,14 @@ async function loadInvoices() {
         <td><span class="badge ${badgeClass(inv.status)}">${inv.status}</span></td>
         <td><span class="badge ${badgeClass(inv.holdStatus)}">${inv.holdStatus}</span></td>
         <td>
+          ${!canWrite() ? '-' : `
           ${inv.status === 'DRAFT' ? `<button class="btn-primary btn-sm" onclick="postInvoice(${inv.invoiceId})">Post</button>
             <button class="btn-secondary btn-sm" onclick="editDraft(${inv.invoiceId})">Edit</button>` : ''}
           ${inv.holdStatus !== 'ON_HOLD' && inv.status !== 'PAID'
             ? `<button class="btn-danger btn-sm" onclick="holdInvoice(${inv.invoiceId})">Hold</button>`
             : inv.holdStatus === 'ON_HOLD' ? `<button class="btn-secondary btn-sm" onclick="releaseHold(${inv.invoiceId})">Release</button>` : ''}
           ${inv.outstandingAmount > 0 && inv.status !== 'DRAFT'
-            ? `<button class="btn-secondary btn-sm" onclick="sendReminder(${inv.invoiceId})">Remind</button>` : ''}
+            ? `<button class="btn-secondary btn-sm" onclick="sendReminder(${inv.invoiceId})">Remind</button>` : ''}`}
         </td>
       </tr>`).join('');
   } catch (err) { showToast(err.message, true); }
@@ -543,7 +639,7 @@ async function loadCreditNotes() {
         <td><strong>${cn.creditNoteNumber}</strong></td><td>${invoiceLabel(cn.invoiceId)}</td>
         <td>${money(cn.amount)}</td><td>${cn.reason}</td>
         <td><span class="badge ${badgeClass(cn.status)}">${cn.status}</span></td>
-        <td>${cn.status === 'PENDING_APPROVAL'
+        <td>${cn.status === 'PENDING_APPROVAL' && isAdmin()
           ? `<button class="btn-primary btn-sm" onclick="decideCreditNote(${cn.creditNoteId}, 'approve')">Approve</button>
              <button class="btn-danger btn-sm" onclick="decideCreditNote(${cn.creditNoteId}, 'reject')">Reject</button>` : '-'}</td>
       </tr>`).join('');
@@ -562,6 +658,7 @@ async function handleCreateCreditNote(e) {
       })
     });
     showToast(`Credit Note ${res.creditNoteNumber}: ${res.status}`);
+    e.target.reset();
     loadCreditNotes();
   } catch (err) { showToast(err.message, true); }
 }
@@ -569,7 +666,7 @@ async function handleCreateCreditNote(e) {
 async function decideCreditNote(id, action) {
   try {
     await apiFetch(`/api/credit-notes/${id}/${action}`, { method: 'PATCH' });
-    showToast(`Credit Note ${action}d`);
+    showToast(action === 'approve' ? 'Credit Note approved' : 'Credit Note rejected');
     loadCreditNotes();
   } catch (err) { showToast(err.message, true); }
 }
@@ -586,7 +683,7 @@ async function loadPayments() {
         <td>${money(p.amount)}</td><td>${money(p.unallocatedAmount)}</td>
         <td>${p.paymentMode}</td><td>${p.bankRemark || ''}</td>
         <td><span class="badge ${badgeClass(p.matchStatus)}">${p.matchStatus}</span></td>
-        <td>${p.unallocatedAmount > 0 ? `<button class="btn-primary btn-sm" onclick="runAutoMatch(${p.paymentId})">Auto-Match</button>` : '-'}</td>
+        <td>${canWrite() && p.unallocatedAmount > 0 ? `<button class="btn-primary btn-sm" onclick="runAutoMatch(${p.paymentId})">Auto-Match</button>` : '-'}</td>
       </tr>`).join('');
   } catch (err) { showToast(err.message, true); }
 }
@@ -595,7 +692,7 @@ async function handleRecordPayment(e) {
   e.preventDefault();
   try {
     const clientVal = document.getElementById('pay-client').value;
-    await apiFetch('/api/payments', {
+    const payment = await apiFetch('/api/payments', {
       method: 'POST',
       body: JSON.stringify({
         bankReference: document.getElementById('pay-ref').value,
@@ -608,7 +705,16 @@ async function handleRecordPayment(e) {
         bankRemark: document.getElementById('pay-remark').value
       })
     });
-    showToast('Payment recorded and auto-matched');
+    if (payment.matchStatus === 'MATCHED') {
+      showToast('Payment recorded and matched');
+    } else if (payment.matchStatus === 'SUSPENSE') {
+      showToast('Payment recorded and sent to suspense');
+    } else {
+      showToast(`Payment recorded: ${payment.matchStatus}`);
+    }
+    e.target.reset();
+    document.getElementById('pay-date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('pay-tds').value = 0;
     loadPayments();
   } catch (err) { showToast(err.message, true); }
 }
@@ -661,6 +767,7 @@ async function selectSuspense(id, ref, amount) {
   document.getElementById('suspense-selected').innerHTML = `Selected <strong>${ref}</strong> — Unallocated: <strong>${money(amount)}</strong>`;
   document.getElementById('split-amount').value = amount;
   document.getElementById('suspense-actions').classList.remove('hidden');
+  applyRoleUi();
 
   try {
     const candidates = await apiFetch(`/api/ai/suspense/${id}/candidates`);
@@ -785,6 +892,7 @@ async function loadSettingsPage() {
     const isAdmin = currentUser && currentUser.role === 'FINANCE_ADMIN';
     document.getElementById('settings-save-btn').disabled = !isAdmin;
     document.getElementById('lookup-add-btn').disabled = !isAdmin;
+    document.querySelectorAll('#settings-form input').forEach(input => { input.disabled = !isAdmin; });
 
     const lookupsAll = await apiFetch('/api/lookups');
     document.querySelector('#lookups-table tbody').innerHTML = lookupsAll

@@ -56,6 +56,10 @@ mvn spring-boot:run
 
 Open [http://localhost:8080](http://localhost:8080).
 
+## Personas
+
+The login screen can sign in as Finance Admin, AR Clerk, or Auditor. Each persona sees only the actions that role is allowed to perform.
+
 ## Demo accounts
 
 | Role | Email | Password |

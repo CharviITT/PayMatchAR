@@ -5,6 +5,7 @@ import com.paymatch.ar.dto.MatchCandidate;
 import com.paymatch.ar.dto.RemarkParseResult;
 import com.paymatch.ar.exception.ResourceNotFoundException;
 import com.paymatch.ar.model.Client;
+import com.paymatch.ar.model.HoldStatus;
 import com.paymatch.ar.model.Invoice;
 import com.paymatch.ar.model.InvoiceStatus;
 import com.paymatch.ar.model.MatchStatus;
@@ -53,6 +54,7 @@ public class ReconciliationInsightServiceImpl implements ReconciliationInsightSe
                         || inv.getStatus() == InvoiceStatus.PARTIAL
                         || inv.getStatus() == InvoiceStatus.OVERDUE)
                 .filter(inv -> inv.getOutstandingAmount().compareTo(BigDecimal.ZERO) > 0)
+                .filter(inv -> inv.getHoldStatus() != HoldStatus.ON_HOLD)
                 .toList();
         return aiService.suggestMatches(payment, openInvoices, clientRepository.findAll());
     }

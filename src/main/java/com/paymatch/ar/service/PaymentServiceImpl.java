@@ -70,7 +70,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         transactionTemplate.executeWithoutResult(status -> {
             for (int i = 0; i < lines.size(); i++) {
-                String line = lines.get(i).trim();
+                String line = lines.get(i).replace("\uFEFF", "").trim();
                 if (line.isEmpty() || (i == 0 && line.toLowerCase().startsWith("bank_reference"))) {
                     continue;
                 }

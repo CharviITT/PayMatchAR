@@ -7,6 +7,18 @@ INSERT IGNORE INTO users (user_id, full_name, email, password_hash, role, is_act
 (2, 'Meenakshi Rao', 'clerk@paymatch.local', '008c70392e3abfbd0fa47bbc2ed96aa99bd49e159727fcba0f2e6abeb3a9d601', 'AR_CLERK', TRUE),
 (3, 'Vikram Patel', 'auditor@paymatch.local', '008c70392e3abfbd0fa47bbc2ed96aa99bd49e159727fcba0f2e6abeb3a9d601', 'AUDITOR', TRUE);
 
+INSERT INTO users (full_name, email, password_hash, role, is_active)
+SELECT 'Aarav Sharma', 'admin@paymatch.local', '008c70392e3abfbd0fa47bbc2ed96aa99bd49e159727fcba0f2e6abeb3a9d601', 'FINANCE_ADMIN', TRUE
+WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'admin@paymatch.local');
+
+INSERT INTO users (full_name, email, password_hash, role, is_active)
+SELECT 'Meenakshi Rao', 'clerk@paymatch.local', '008c70392e3abfbd0fa47bbc2ed96aa99bd49e159727fcba0f2e6abeb3a9d601', 'AR_CLERK', TRUE
+WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'clerk@paymatch.local');
+
+INSERT INTO users (full_name, email, password_hash, role, is_active)
+SELECT 'Vikram Patel', 'auditor@paymatch.local', '008c70392e3abfbd0fa47bbc2ed96aa99bd49e159727fcba0f2e6abeb3a9d601', 'AUDITOR', TRUE
+WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'auditor@paymatch.local');
+
 INSERT IGNORE INTO accounting_periods (period_id, period_code, start_date, end_date, status) VALUES
 (1, '2026-11', '2026-11-01', '2026-11-30', 'CLOSED'),
 (2, '2026-12', '2026-12-01', '2026-12-31', 'OPEN');

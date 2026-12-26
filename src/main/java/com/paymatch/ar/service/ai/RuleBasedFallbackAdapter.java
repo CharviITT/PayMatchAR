@@ -4,6 +4,7 @@ import com.paymatch.ar.dto.AiInsightResponse;
 import com.paymatch.ar.dto.MatchCandidate;
 import com.paymatch.ar.dto.RemarkParseResult;
 import com.paymatch.ar.model.Client;
+import com.paymatch.ar.model.HoldStatus;
 import com.paymatch.ar.model.Invoice;
 import com.paymatch.ar.model.Payment;
 import com.paymatch.ar.service.SettingsService;
@@ -62,6 +63,9 @@ public class RuleBasedFallbackAdapter implements IAIService {
         List<MatchCandidate> candidates = new ArrayList<>();
 
         for (Invoice inv : openInvoices) {
+            if (inv.getHoldStatus() == HoldStatus.ON_HOLD) {
+                continue;
+            }
             int score = 15;
             List<String> reasons = new ArrayList<>();
             BigDecimal outstanding = inv.getOutstandingAmount();
@@ -146,11 +150,12 @@ public class RuleBasedFallbackAdapter implements IAIService {
         }
         String prefix = settingsService.getInvoiceNumberPrefix();
         Pattern shortPattern = Pattern.compile(
-                "\\b" + Pattern.quote(prefix) + "[-_\\s]?(\\d{3,6})\\b", Pattern.CASE_INSENSITIVE);
+                "\\b" + Pattern.quote(prefix) + "[-_\\s]?(\\d{3,6})(?![-_]\\d)\\b", Pattern.CASE_INSENSITIVE);
         Matcher shortMatcher = shortPattern.matcher(remark);
         while (shortMatcher.find()) {
             String value = prefix.toUpperCase() + "-" + shortMatcher.group(1);
-            if (!refs.contains(value)) {
+            boolean alreadyCovered = refs.stream().anyMatch(existing -> existing.contains(value) || value.contains(existing));
+            if (!alreadyCovered) {
                 refs.add(value);
             }
         }

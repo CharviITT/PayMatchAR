@@ -24,6 +24,24 @@
         <input type="password" id="login-password" placeholder="Enter password" required />
         <button type="submit" class="btn-primary full">Sign In</button>
       </form>
+      <p class="muted persona-help">Or continue as a demo persona</p>
+      <div class="persona-grid">
+        <button type="button" class="persona-card" onclick="loginAsPersona('admin')">
+          <strong>Finance Admin</strong>
+          <span>Periods, staff, approvals, settings</span>
+          <span>admin@paymatch.local</span>
+        </button>
+        <button type="button" class="persona-card" onclick="loginAsPersona('clerk')">
+          <strong>AR Clerk</strong>
+          <span>Clients, invoices, payments, matching</span>
+          <span>clerk@paymatch.local</span>
+        </button>
+        <button type="button" class="persona-card" onclick="loginAsPersona('auditor')">
+          <strong>Auditor</strong>
+          <span>Read-only review of ledgers and reports</span>
+          <span>auditor@paymatch.local</span>
+        </button>
+      </div>
       <div id="auth-feedback" class="feedback hidden"></div>
     </div>
   </div>
@@ -56,6 +74,7 @@
 
     <main class="content">
       <div id="toast" class="toast hidden"></div>
+      <div id="role-banner" class="role-banner hidden"></div>
 
       <section id="section-dashboard" class="view">
         <div class="page-head">
@@ -79,25 +98,29 @@
         <div class="page-head"><h2>Accounting Periods &amp; Staff</h2></div>
         <div class="two-col">
           <div class="card">
-            <h3>Create Accounting Period</h3>
-            <form onsubmit="handleCreatePeriod(event)" class="grid-form">
+            <h3>Accounting Periods</h3>
+            <form onsubmit="handleCreatePeriod(event)" class="grid-form admin-only">
               <div><label>Period Code</label><input id="period-code" placeholder="YYYY-MM" required /></div>
               <div><label>Start Date</label><input type="date" id="period-start" required /></div>
               <div><label>End Date</label><input type="date" id="period-end" required /></div>
               <button type="submit" class="btn-primary">Create Period</button>
             </form>
-            <table id="periods-table"><thead><tr><th>Code</th><th>Dates</th><th>Status</th><th>Action</th></tr></thead><tbody></tbody></table>
+            <div class="table-wrap">
+              <table id="periods-table"><thead><tr><th>Code</th><th>Dates</th><th>Status</th><th>Action</th></tr></thead><tbody></tbody></table>
+            </div>
           </div>
           <div class="card">
             <h3>Staff Users</h3>
-            <form onsubmit="handleRegister(event)" class="grid-form">
+            <form onsubmit="handleRegister(event)" class="grid-form admin-only">
               <div><label>Full Name</label><input id="reg-name" required /></div>
               <div><label>Email</label><input type="email" id="reg-email" required /></div>
               <div><label>Password</label><input type="password" id="reg-password" required /></div>
               <div><label>Role</label><select id="reg-role" required></select></div>
               <button type="submit" class="btn-primary">Register Staff</button>
             </form>
-            <table id="users-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Action</th></tr></thead><tbody></tbody></table>
+            <div class="table-wrap">
+              <table id="users-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Action</th></tr></thead><tbody></tbody></table>
+            </div>
           </div>
         </div>
       </section>
@@ -105,7 +128,7 @@
       <section id="section-clients" class="view hidden">
         <div class="page-head"><h2>Clients &amp; On-Account Credits</h2></div>
         <div class="two-col">
-          <div class="card">
+          <div class="card write-only">
             <h3>Onboard Client</h3>
             <form onsubmit="handleCreateClient(event)" class="grid-form">
               <div><label>Client Code</label><input id="client-code" required /></div>
@@ -117,7 +140,7 @@
               <button type="submit" class="btn-primary">Onboard Client</button>
             </form>
           </div>
-          <div class="card">
+          <div class="card write-only">
             <h3>Apply On-Account Credit to Invoice</h3>
             <form onsubmit="handleApplyCredit(event)" class="grid-form">
               <div><label>Client</label><select id="apply-credit-client" required onchange="populateOpenInvoiceDropdown('apply-credit-invoice', this.value)"></select></div>
@@ -139,7 +162,7 @@
 
       <section id="section-invoices" class="view hidden">
         <div class="page-head"><h2>Invoice Lifecycle &amp; Dispute Holds</h2></div>
-        <div class="card">
+        <div class="card write-only">
           <h3 id="invoice-form-title">Create Itemized Invoice</h3>
           <form id="invoice-form" onsubmit="handleCreateInvoice(event)">
             <input type="hidden" id="inv-edit-id" />
@@ -176,7 +199,7 @@
 
       <section id="section-credit-notes" class="view hidden">
         <div class="page-head"><h2>Credit Notes &amp; Approvals</h2></div>
-        <div class="card">
+        <div class="card write-only">
           <h3 id="credit-note-title">Request Credit Note</h3>
           <form onsubmit="handleCreateCreditNote(event)" class="form-row">
             <div><label>Invoice</label><select id="cn-invoice" required></select></div>
@@ -197,7 +220,7 @@
       <section id="section-payments" class="view hidden">
         <div class="page-head"><h2>Payments, Batch CSV &amp; Auto-Matching</h2></div>
         <div class="two-col">
-          <div class="card">
+          <div class="card write-only">
             <h3>Record Single Payment</h3>
             <form onsubmit="handleRecordPayment(event)" class="grid-form">
               <div><label>Bank Reference</label><input id="pay-ref" required /></div>
@@ -210,7 +233,7 @@
               <button type="submit" class="btn-primary">Record Payment</button>
             </form>
           </div>
-          <div class="card">
+          <div class="card write-only">
             <h3>Batch Bank Statement CSV</h3>
             <p class="muted">Format: <code>bank_reference,client_id,date,amount,mode,remark</code></p>
             <form onsubmit="handleCsvImport(event)">
@@ -247,7 +270,7 @@
             <h3>AI Match Advisor &amp; Manual Resolution</h3>
             <div id="suspense-selected" class="muted">Select a payment from the left queue to inspect AI match candidates or resolve manually.</div>
             <div id="ai-candidates"></div>
-            <div id="suspense-actions" class="hidden" style="margin-top: 14px;">
+            <div id="suspense-actions" class="hidden write-only" style="margin-top: 14px;">
               <h4>Manual Allocate to Invoice</h4>
               <form onsubmit="handleManualSplit(event)" class="form-row">
                 <div><label>Invoice</label><select id="split-invoice-id" required></select></div>
@@ -327,7 +350,7 @@
         </div>
         <div class="card">
           <h3>Payment Modes</h3>
-          <form onsubmit="handleCreateLookup(event)" class="form-row">
+          <form onsubmit="handleCreateLookup(event)" class="form-row admin-only">
             <div><label>Code</label><input id="lookup-code" required /></div>
             <div><label>Label</label><input id="lookup-label" required /></div>
             <div class="align-end"><button type="submit" class="btn-primary" id="lookup-add-btn">Add Payment Mode</button></div>
