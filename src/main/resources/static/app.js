@@ -680,7 +680,7 @@ async function loadInvoices() {
           ${!canWrite() ? '-' : `
           ${inv.status === 'DRAFT' ? `<button class="btn-primary btn-sm" onclick="postInvoice(${inv.invoiceId})">Post</button>
             <button class="btn-secondary btn-sm" onclick="editDraft(${inv.invoiceId})">Edit</button>` : ''}
-          ${inv.holdStatus !== 'ON_HOLD' && inv.status !== 'PAID'
+          ${inv.holdStatus !== 'ON_HOLD' && inv.status !== 'PAID' && inv.status !== 'DRAFT'
             ? `<button class="btn-danger btn-sm" onclick="holdInvoice(${inv.invoiceId})">Hold</button>`
             : inv.holdStatus === 'ON_HOLD' ? `<button class="btn-secondary btn-sm" onclick="releaseHold(${inv.invoiceId})">Release</button>` : ''}
           ${inv.outstandingAmount > 0 && inv.status !== 'DRAFT'

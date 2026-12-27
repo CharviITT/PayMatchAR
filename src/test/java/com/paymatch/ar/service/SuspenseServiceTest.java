@@ -87,6 +87,33 @@ class SuspenseServiceTest {
                 suspenseService.applyOnAccountCreditToInvoice(101L, 1L, new BigDecimal("1000.00"), 2L));
     }
 
+    @Test
+    void applyOnAccountCreditRejectsInvoiceFromAnotherClient() {
+        Client client = new Client(101L, "ACME-01", "Acme", "a@a.com", null, null,
+                30, new BigDecimal("100000.00"), new BigDecimal("500.00"), null);
+        Invoice invoice = buildInvoice(1L, "INV-1", "400.00");
+        invoice.setClientId(202L);
+        when(clientRepository.findById(101L)).thenReturn(Optional.of(client));
+        when(invoiceRepository.findById(1L)).thenReturn(Optional.of(invoice));
+
+        assertThrows(com.paymatch.ar.exception.BusinessRuleException.class, () ->
+                suspenseService.applyOnAccountCreditToInvoice(101L, 1L, new BigDecimal("100.00"), 2L));
+    }
+
+    @Test
+    void applyOnAccountCreditRejectsOnHoldInvoice() {
+        Client client = new Client(101L, "ACME-01", "Acme", "a@a.com", null, null,
+                30, new BigDecimal("100000.00"), new BigDecimal("500.00"), null);
+        Invoice invoice = buildInvoice(1L, "INV-1", "400.00");
+        invoice.setClientId(101L);
+        invoice.setHoldStatus(com.paymatch.ar.model.HoldStatus.ON_HOLD);
+        when(clientRepository.findById(101L)).thenReturn(Optional.of(client));
+        when(invoiceRepository.findById(1L)).thenReturn(Optional.of(invoice));
+
+        assertThrows(com.paymatch.ar.exception.BusinessRuleException.class, () ->
+                suspenseService.applyOnAccountCreditToInvoice(101L, 1L, new BigDecimal("100.00"), 2L));
+    }
+
     private Invoice buildInvoice(Long id, String num, String outstanding) {
         Invoice inv = new Invoice();
         inv.setInvoiceId(id);

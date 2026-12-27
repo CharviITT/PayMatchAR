@@ -5,6 +5,7 @@ import com.paymatch.ar.dto.ManualSplitRequest;
 import com.paymatch.ar.dto.PaymentResponse;
 import com.paymatch.ar.dto.ReconciliationResult;
 import com.paymatch.ar.dto.SplitAllocationItem;
+import com.paymatch.ar.exception.BusinessRuleException;
 import com.paymatch.ar.exception.ResourceNotFoundException;
 import com.paymatch.ar.model.Client;
 import com.paymatch.ar.model.Invoice;
@@ -84,6 +85,7 @@ public class SuspenseServiceImpl implements SuspenseService {
             }
             Invoice inv = invoiceRepository.findById(item.invoiceId())
                     .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + item.invoiceId()));
+            assertInvoiceCanReceiveAllocation(inv, payment.getClientId());
             if (item.amount().compareTo(inv.getOutstandingAmount()) > 0) {
                 throw new IllegalArgumentException("Allocation exceeds outstanding on " + inv.getInvoiceNumber());
             }
@@ -173,6 +175,7 @@ public class SuspenseServiceImpl implements SuspenseService {
         }
         Invoice invoice = invoiceRepository.findById(invoiceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invoiceId));
+        assertInvoiceCanReceiveAllocation(invoice, clientId);
         if (amount.compareTo(invoice.getOutstandingAmount()) > 0) {
             throw new IllegalArgumentException("Credit amount exceeds invoice outstanding");
         }
@@ -187,6 +190,23 @@ public class SuspenseServiceImpl implements SuspenseService {
 
         auditService.log("INVOICE", invoiceId, "APPLY_ON_ACCOUNT_CREDIT",
                 "Applied " + amount + " from client " + client.getClientCode() + " credit", userId);
+    }
+
+    private void assertInvoiceCanReceiveAllocation(Invoice invoice, Long expectedClientId) {
+        if (expectedClientId != null && !expectedClientId.equals(invoice.getClientId())) {
+            throw new BusinessRuleException("Invoice does not belong to the selected client");
+        }
+        if (invoice.getStatus() == InvoiceStatus.DRAFT || invoice.getStatus() == InvoiceStatus.CANCELLED
+                || invoice.getStatus() == InvoiceStatus.PAID) {
+            throw new BusinessRuleException("Only an open posted invoice can receive this allocation");
+        }
+        if (invoice.isOnHold()) {
+            throw new BusinessRuleException("Cannot allocate to an invoice that is ON_HOLD");
+        }
+        if (invoice.getOutstandingAmount() == null
+                || invoice.getOutstandingAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessRuleException("Invoice has no outstanding balance");
+        }
     }
 
     private Payment findPaymentOrThrow(Long paymentId) {
