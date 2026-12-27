@@ -6,7 +6,8 @@ public record ReminderResponse(
         String clientName,
         long overdueDays,
         String message,
-        String whatsappLink,
+        String fromEmail,
+        String toEmail,
         String channelStatus
 ) {
 }

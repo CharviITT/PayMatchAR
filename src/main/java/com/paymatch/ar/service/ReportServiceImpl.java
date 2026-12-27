@@ -4,8 +4,10 @@ import com.paymatch.ar.dto.AgingInvoiceItem;
 import com.paymatch.ar.dto.AgingReportResponse;
 import com.paymatch.ar.dto.DashboardSummaryResponse;
 import com.paymatch.ar.dto.ReminderResponse;
+import com.paymatch.ar.exception.BusinessRuleException;
 import com.paymatch.ar.exception.ResourceNotFoundException;
 import com.paymatch.ar.model.AccountingPeriod;
+import com.paymatch.ar.model.AuditLog;
 import com.paymatch.ar.model.Client;
 import com.paymatch.ar.model.CreditNoteStatus;
 import com.paymatch.ar.model.HoldStatus;
@@ -14,21 +16,26 @@ import com.paymatch.ar.model.InvoiceStatus;
 import com.paymatch.ar.model.MatchStatus;
 import com.paymatch.ar.model.Payment;
 import com.paymatch.ar.model.PeriodStatus;
+import com.paymatch.ar.model.Role;
+import com.paymatch.ar.model.User;
 import com.paymatch.ar.repository.AccountingPeriodRepository;
 import com.paymatch.ar.repository.ClientRepository;
 import com.paymatch.ar.repository.CreditNoteRepository;
 import com.paymatch.ar.repository.InvoiceRepository;
 import com.paymatch.ar.repository.PaymentRepository;
+import com.paymatch.ar.repository.UserRepository;
 import com.paymatch.ar.service.ai.IAIService;
-import com.paymatch.ar.service.notification.INotificationService;
-import com.paymatch.ar.service.notification.WhatsAppNotificationService;
+import com.paymatch.ar.service.notification.ConsoleNotificationService;
+import com.paymatch.ar.service.notification.ReminderMailer;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -42,32 +49,38 @@ public class ReportServiceImpl implements ReportService {
     private final CreditNoteRepository creditNoteRepository;
     private final AccountingPeriodRepository periodRepository;
     private final ClientRepository clientRepository;
+    private final UserRepository userRepository;
     private final IAIService aiService;
-    private final List<INotificationService> notificationServices;
-    private final WhatsAppNotificationService whatsAppService;
+    private final ReminderMailer reminderMailer;
+    private final ConsoleNotificationService consoleNotificationService;
     private final AuditService auditService;
     private final SettingsService settingsService;
+    private final String mailUsername;
 
     public ReportServiceImpl(InvoiceRepository invoiceRepository,
                              PaymentRepository paymentRepository,
                              CreditNoteRepository creditNoteRepository,
                              AccountingPeriodRepository periodRepository,
                              ClientRepository clientRepository,
+                             UserRepository userRepository,
                              IAIService aiService,
-                             List<INotificationService> notificationServices,
-                             WhatsAppNotificationService whatsAppService,
+                             ReminderMailer reminderMailer,
+                             ConsoleNotificationService consoleNotificationService,
                              AuditService auditService,
-                             SettingsService settingsService) {
+                             SettingsService settingsService,
+                             @Value("${spring.mail.username:}") String mailUsername) {
         this.invoiceRepository = invoiceRepository;
         this.paymentRepository = paymentRepository;
         this.creditNoteRepository = creditNoteRepository;
         this.periodRepository = periodRepository;
         this.clientRepository = clientRepository;
+        this.userRepository = userRepository;
         this.aiService = aiService;
-        this.notificationServices = notificationServices;
-        this.whatsAppService = whatsAppService;
+        this.reminderMailer = reminderMailer;
+        this.consoleNotificationService = consoleNotificationService;
         this.auditService = auditService;
         this.settingsService = settingsService;
+        this.mailUsername = mailUsername;
     }
 
     @Override
@@ -171,27 +184,89 @@ public class ReportServiceImpl implements ReportService {
         Client client = clientRepository.findById(invoice.getClientId())
                 .orElseThrow(() -> new ResourceNotFoundException("Client not found: " + invoice.getClientId()));
 
+        if (!isOpenInvoice(invoice)) {
+            throw new BusinessRuleException("Reminder can be sent only for an open invoice");
+        }
+        if (client.getEmail() == null || client.getEmail().isBlank()) {
+            throw new BusinessRuleException("Client does not have a registered email address");
+        }
+
+        User financeAdmin = resolveFinanceAdminSender(userId);
+        String fromEmail = resolveFromEmail(financeAdmin);
         long overdueDays = Math.max(0, ChronoUnit.DAYS.between(invoice.getDueDate(), LocalDate.now()));
         String message = aiService.draftReminder(client, invoice, overdueDays);
         String subject = "Payment Reminder: " + invoice.getInvoiceNumber();
 
-        String emailStatus = "SKIPPED";
-        for (INotificationService channel : notificationServices) {
-            String result = channel.send(
-                    "WHATSAPP".equals(channel.channel()) ? client.getPhone() : client.getEmail(),
-                    subject, message);
-            if ("EMAIL".equals(channel.channel())) {
-                emailStatus = result;
-            }
-        }
-        String whatsappLink = whatsAppService.buildShareLink(client.getPhone(), message);
+        consoleNotificationService.send(client.getEmail(), subject, message);
+        String emailStatus = reminderMailer.sendReminder(
+                fromEmail, client.getEmail(), subject, message);
 
         auditService.log("INVOICE", invoiceId, "SEND_REMINDER",
-                "Sent reminder to " + client.getEmail() + " (" + overdueDays + " days overdue)", userId);
+                "Sent reminder from " + fromEmail + " to " + client.getEmail()
+                        + " (" + overdueDays + " days overdue)", userId);
 
         return new ReminderResponse(
                 invoiceId, invoice.getInvoiceNumber(), client.getName(),
-                overdueDays, message, whatsappLink, emailStatus);
+                overdueDays, message, fromEmail, client.getEmail(), emailStatus);
+    }
+
+    @Override
+    public int sendOverdueReminders() {
+        invoiceRepository.markOverdueInvoices(LocalDate.now());
+        User financeAdmin = resolveFinanceAdminSender(null);
+        int sent = 0;
+        for (Invoice invoice : invoiceRepository.findAll()) {
+            if (!isOpenInvoice(invoice) || invoice.isOnHold()) {
+                continue;
+            }
+            if (invoice.getDueDate() == null || !invoice.getDueDate().isBefore(LocalDate.now())) {
+                continue;
+            }
+            if (alreadyRemindedToday(invoice.getInvoiceId())) {
+                continue;
+            }
+            try {
+                sendInvoiceReminder(invoice.getInvoiceId(), financeAdmin.getUserId());
+                sent++;
+            } catch (RuntimeException ex) {
+                auditService.log("INVOICE", invoice.getInvoiceId(), "SEND_REMINDER_FAILED",
+                        ex.getMessage(), financeAdmin.getUserId());
+            }
+        }
+        return sent;
+    }
+
+    private String resolveFromEmail(User financeAdmin) {
+        if (mailUsername != null && !mailUsername.isBlank()) {
+            return mailUsername.trim();
+        }
+        return financeAdmin.getEmail();
+    }
+
+    private User resolveFinanceAdminSender(Long actorUserId) {
+        if (actorUserId != null) {
+            User actor = userRepository.findById(actorUserId).orElse(null);
+            if (actor != null && actor.isActive() && actor.getRole() == Role.FINANCE_ADMIN
+                    && actor.getEmail() != null && !actor.getEmail().isBlank()) {
+                return actor;
+            }
+        }
+        return userRepository.findAll().stream()
+                .filter(user -> user.isActive() && user.getRole() == Role.FINANCE_ADMIN)
+                .filter(user -> user.getEmail() != null && !user.getEmail().isBlank())
+                .findFirst()
+                .orElseThrow(() -> new BusinessRuleException(
+                        "No active Finance Admin email is available to send reminders"));
+    }
+
+    private boolean alreadyRemindedToday(Long invoiceId) {
+        LocalDate today = LocalDate.now();
+        return auditService.listByEntity("INVOICE", invoiceId).stream()
+                .filter(log -> "SEND_REMINDER".equals(log.getAction()))
+                .map(AuditLog::getPerformedAt)
+                .filter(performedAt -> performedAt != null)
+                .map(performedAt -> performedAt.atZone(ZoneId.systemDefault()).toLocalDate())
+                .anyMatch(today::equals);
     }
 
     private boolean isOpenInvoice(Invoice inv) {

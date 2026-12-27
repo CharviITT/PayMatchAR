@@ -19,5 +19,7 @@ public interface UserRepository {
 
     void updateActiveStatus(Long userId, boolean active);
 
+    void updatePassword(Long userId, String passwordHash);
+
     long count();
 }

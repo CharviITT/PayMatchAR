@@ -67,11 +67,15 @@ public class RoleAuthorizationInterceptor implements HandlerInterceptor {
         return path.equals("/api/health")
                 || (path.equals("/api/auth/login") && method.equals("POST"))
                 || (path.equals("/api/auth/register") && method.equals("POST"))
+                || (path.equals("/api/auth/set-password") && method.equals("POST"))
                 || (path.equals("/api/auth/logout") && method.equals("POST"));
     }
 
     private boolean isAdminOnlyEndpoint(String path, String method) {
         if (path.startsWith("/api/auth/users/") && path.endsWith("/status") && method.equals("PATCH")) {
+            return true;
+        }
+        if (path.startsWith("/api/auth/users/") && path.endsWith("/setup-email") && method.equals("POST")) {
             return true;
         }
         if (path.equals("/api/periods") && method.equals("POST")) {

@@ -11,6 +11,7 @@ public class User {
     private String fullName;
     private String email;
     private String passwordHash;
+    private String passwordSetupCode;
     private Role role;
     private boolean active;
     private Instant createdAt;
@@ -40,6 +41,13 @@ public class User {
 
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+
+    public String getPasswordSetupCode() { return passwordSetupCode; }
+    public void setPasswordSetupCode(String passwordSetupCode) { this.passwordSetupCode = passwordSetupCode; }
+
+    public boolean isPasswordSet() {
+        return passwordHash != null && !passwordHash.isBlank();
+    }
 
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }

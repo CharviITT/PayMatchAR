@@ -6,6 +6,9 @@ let lastLedgerClientId = null;
 let dashboardTimer = null;
 let meta = { settings: {}, lookups: {} };
 let cache = { clients: [], invoices: [], users: [] };
+let pendingRequests = 0;
+let busyButton = null;
+let busyClearTimer = null;
 
 function settings() {
   return meta.settings || {};
@@ -97,6 +100,46 @@ function showToast(msg, isError = false) {
   setTimeout(() => el.classList.add('hidden'), 3200);
 }
 
+function beginButtonBusy(btn) {
+  if (!btn || btn.disabled) return;
+  if (busyButton && busyButton !== btn && document.contains(busyButton)) {
+    busyButton.classList.remove('is-busy');
+    busyButton.removeAttribute('aria-busy');
+  }
+  busyButton = btn;
+  btn.classList.add('is-busy');
+  btn.setAttribute('aria-busy', 'true');
+}
+
+function clearBusyButton() {
+  if (busyClearTimer) {
+    clearTimeout(busyClearTimer);
+    busyClearTimer = null;
+  }
+  if (busyButton && document.contains(busyButton)) {
+    busyButton.classList.remove('is-busy');
+    busyButton.removeAttribute('aria-busy');
+  }
+  busyButton = null;
+}
+
+function scheduleBusyClear() {
+  if (pendingRequests > 0) return;
+  if (busyClearTimer) clearTimeout(busyClearTimer);
+  busyClearTimer = setTimeout(() => {
+    if (pendingRequests === 0) clearBusyButton();
+  }, 650);
+}
+
+function trackRequestStart() {
+  pendingRequests += 1;
+}
+
+function trackRequestEnd() {
+  pendingRequests = Math.max(0, pendingRequests - 1);
+  scheduleBusyClear();
+}
+
 async function apiFetch(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (currentUser && currentUser.token) {
@@ -105,17 +148,31 @@ async function apiFetch(path, options = {}) {
   if (!(options.body instanceof FormData) && options.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
-  const res = await fetch(API + path, { ...options, headers });
-  const text = await res.text();
-  let data = null;
-  if (text) {
-    try { data = JSON.parse(text); }
-    catch (_) { data = { message: text }; }
+  trackRequestStart();
+  try {
+    const res = await fetch(API + path, { ...options, headers });
+    const text = await res.text();
+    let data = null;
+    if (text) {
+      try { data = JSON.parse(text); }
+      catch (_) { data = { message: text }; }
+    }
+    if (!res.ok) {
+      throw new Error((data && data.message) || `Request failed (${res.status})`);
+    }
+    return data;
+  } finally {
+    trackRequestEnd();
   }
-  if (!res.ok) {
-    throw new Error((data && data.message) || `Request failed (${res.status})`);
-  }
-  return data;
+}
+
+function formatAgingBucket(key) {
+  if (!key) return '';
+  if (key === 'CURRENT') return 'CURRENT';
+  if (key.endsWith('_PLUS_DAYS')) return key.replace('_PLUS_DAYS', '+ Days');
+  const parts = key.split('_');
+  if (parts.length === 3 && parts[2] === 'DAYS') return `${parts[0]}-${parts[1]} Days`;
+  return key.replaceAll('_', ' ');
 }
 
 function badgeClass(status) {
@@ -241,6 +298,58 @@ async function handleLogin(e) {
     const fb = document.getElementById('auth-feedback');
     fb.textContent = err.message;
     fb.className = 'feedback';
+    if ((err.message || '').toLowerCase().includes('set your password')) {
+      showSetupForm(document.getElementById('login-email').value, true);
+      fb.textContent = err.message;
+      fb.className = 'feedback';
+    }
+  }
+}
+
+function toggleAuthMode() {
+  const setupVisible = !document.getElementById('setup-form').classList.contains('hidden');
+  if (setupVisible) showLoginForm();
+  else showSetupForm(document.getElementById('login-email').value);
+}
+
+function showSetupForm(email, keepFeedback) {
+  document.getElementById('login-form').classList.add('hidden');
+  document.getElementById('setup-form').classList.remove('hidden');
+  document.getElementById('auth-mode-toggle').textContent = 'Back to Sign In';
+  if (email) document.getElementById('setup-email').value = email;
+  if (!keepFeedback) clearAuthFeedback();
+}
+
+function showLoginForm(keepFeedback) {
+  document.getElementById('setup-form').classList.add('hidden');
+  document.getElementById('login-form').classList.remove('hidden');
+  document.getElementById('auth-mode-toggle').textContent = 'First-time staff? Set your password';
+  if (!keepFeedback) clearAuthFeedback();
+}
+
+async function handleSetPassword(e) {
+  e.preventDefault();
+  const fb = document.getElementById('auth-feedback');
+  try {
+    const email = document.getElementById('setup-email').value;
+    await apiFetch('/api/auth/set-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        email,
+        setupCode: document.getElementById('setup-code').value,
+        password: document.getElementById('setup-password').value,
+        confirmPassword: document.getElementById('setup-confirm').value
+      })
+    });
+    document.getElementById('setup-form').reset();
+    document.getElementById('login-email').value = email;
+    document.getElementById('login-password').value = '';
+    showLoginForm(true);
+    fb.textContent = 'Password saved. You can sign in now.';
+    fb.className = 'feedback ok';
+  } catch (err) {
+    fb.textContent = err.message;
+    fb.className = 'feedback';
   }
 }
 
@@ -252,14 +361,37 @@ async function handleRegister(e) {
       body: JSON.stringify({
         fullName: document.getElementById('reg-name').value,
         email: document.getElementById('reg-email').value,
-        password: document.getElementById('reg-password').value,
         role: document.getElementById('reg-role').value
       })
     });
-    showToast(`Registered ${user.fullName} (${roleLabel(user.role)})`);
+    const box = document.getElementById('staff-setup-box');
+    if (user.setupEmailSent) {
+      box.innerHTML = `<strong>${user.fullName} created.</strong>\nA setup email was sent to ${user.email} with the setup code and login page link.`;
+      showToast(`Setup email sent to ${user.email}`);
+    } else {
+      box.innerHTML = `<strong>${user.fullName} created, but the setup email could not be sent.</strong>\nUse Resend, or share this setup code only if email is unavailable:\n${user.setupCode || ''}`;
+      showToast(`Registered ${user.fullName}, but the setup email failed`, true);
+    }
+    box.classList.remove('hidden');
     e.target.reset();
     await loadMeta();
     loadPeriodsAndStaff();
+  } catch (err) { showToast(err.message, true); }
+}
+
+async function resendSetupEmail(userId) {
+  try {
+    const user = await apiFetch(`/api/auth/users/${userId}/setup-email`, { method: 'POST' });
+    const box = document.getElementById('staff-setup-box');
+    if (user.setupEmailSent) {
+      box.innerHTML = `<strong>Setup email resent to ${user.email}.</strong>\nThe staff user can open the login page from that email and create their password.`;
+      box.classList.remove('hidden');
+      showToast(`Setup email sent to ${user.email}`);
+    } else {
+      box.innerHTML = `<strong>Could not send the setup email to ${user.email}.</strong>\nSetup code:\n${user.setupCode || ''}`;
+      box.classList.remove('hidden');
+      showToast('Setup email failed', true);
+    }
   } catch (err) { showToast(err.message, true); }
 }
 
@@ -275,11 +407,11 @@ function resetWorkspaceState() {
   lastLedgerClientId = null;
   document.querySelectorAll('form').forEach(form => form.reset());
   ['hold-box', 'reminder-box', 'client-ledger', 'csv-result', 'match-result',
-    'ai-remark-output', 'ai-insight-output', 'toast'].forEach(id => {
+    'ai-remark-output', 'ai-insight-output', 'staff-setup-box', 'toast'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.classList.add('hidden');
-    if (id !== 'toast') el.innerHTML = '';
+    if (id !== 'toast' && id !== 'hold-box') el.innerHTML = '';
   });
   const suspenseSelected = document.getElementById('suspense-selected');
   if (suspenseSelected) {
@@ -324,13 +456,17 @@ function startDashboardRefresh() {
 async function logout() {
   if (dashboardTimer) clearInterval(dashboardTimer);
   if (currentUser && currentUser.token) {
+    trackRequestStart();
     try {
       await fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Auth-Token': currentUser.token } });
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      trackRequestEnd();
+    }
   }
   currentUser = null;
   resetWorkspaceState();
-  clearAuthFeedback();
+  showLoginForm();
   document.getElementById('login-password').value = '';
   document.getElementById('role-banner').classList.add('hidden');
   document.getElementById('app-shell').classList.add('hidden');
@@ -338,6 +474,7 @@ async function logout() {
 }
 
 async function downloadAgingCsv() {
+  trackRequestStart();
   try {
     const res = await fetch('/api/reports/aging/export-csv', {
       headers: currentUser && currentUser.token ? { 'X-Auth-Token': currentUser.token } : {}
@@ -350,8 +487,11 @@ async function downloadAgingCsv() {
     a.download = 'aging_report.csv';
     a.click();
     URL.revokeObjectURL(url);
+    showToast('Aging report downloaded');
   } catch (err) {
     showToast(err.message, true);
+  } finally {
+    trackRequestEnd();
   }
 }
 
@@ -373,7 +513,7 @@ function navigate(section) {
   if (section === 'settings') loadSettingsPage();
 }
 
-async function loadDashboard() {
+async function loadDashboard(showSuccessToast = false) {
   try {
     await loadMeta();
     const [kpi, aging, logs] = await Promise.all([
@@ -393,12 +533,13 @@ async function loadDashboard() {
     const max = Math.max(1, Number(aging.totalOutstanding || 0));
     document.getElementById('dashboard-aging').innerHTML = Object.entries(aging.bucketTotals).map(([k, v]) => {
       const pct = Math.round((Number(v) / max) * 100);
-      return `<div class="bar-row"><div class="bar-label"><span>${k.replaceAll('_', ' ')}</span><strong>${money(v)}</strong></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div></div>`;
+      return `<div class="bar-row"><div class="bar-label"><span>${formatAgingBucket(k)}</span><strong>${money(v)}</strong></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div></div>`;
     }).join('');
 
     document.getElementById('dashboard-audit').innerHTML = logs.length
       ? logs.map(l => `<div class="muted" style="margin-bottom:6px;"><strong>${l.action}</strong> (${l.entityType} ${invoiceLabel(l.entityId) !== `#${l.entityId}` && l.entityType === 'INVOICE' ? invoiceLabel(l.entityId) : '#' + l.entityId}): ${l.details || ''}</div>`).join('')
       : '<div class="muted">No audit events recorded yet.</div>';
+    if (showSuccessToast) showToast('Dashboard refreshed');
   } catch (err) { showToast(err.message, true); }
 }
 
@@ -419,8 +560,9 @@ async function loadPeriodsAndStaff() {
     document.querySelector('#users-table tbody').innerHTML = users.map(u => `
       <tr>
         <td>${u.fullName}</td><td>${u.email}</td><td><span class="badge info">${roleLabel(u.role)}</span></td>
+        <td><span class="badge ${u.passwordSet ? 'ok' : 'warn'}">${u.passwordSet ? 'SET' : 'PENDING'}</span></td>
         <td><span class="badge ${badgeClass(String(u.active).toUpperCase())}">${u.active ? 'YES' : 'NO'}</span></td>
-        <td>${isAdmin() ? `<button class="btn-secondary btn-sm" onclick="toggleUser(${u.userId}, ${!u.active})">${u.active ? 'Deactivate' : 'Activate'}</button>` : '-'}</td>
+        <td>${isAdmin() ? `${!u.passwordSet && u.active ? `<button class="btn-secondary btn-sm" onclick="resendSetupEmail(${u.userId})">Resend Email</button> ` : ''}<button class="btn-secondary btn-sm" onclick="toggleUser(${u.userId}, ${!u.active})">${u.active ? 'Deactivate' : 'Activate'}</button>` : '-'}</td>
       </tr>`).join('');
   } catch (err) { showToast(err.message, true); }
 }
@@ -467,7 +609,7 @@ async function loadClients() {
         <td><strong>${c.clientCode}</strong></td><td>${c.name}</td>
         <td>Net-${c.paymentTermsDays}</td><td>${money(c.creditLimit)}</td>
         <td><strong>${money(c.onAccountCredit)}</strong></td>
-        <td><button class="btn-secondary btn-sm" onclick="loadClientLedger(${c.clientId})">View Ledger</button></td>
+        <td><button class="btn-secondary btn-sm" onclick="loadClientLedger(${c.clientId}, true)">View Ledger</button></td>
       </tr>`).join('');
     if (lastLedgerClientId) {
       await loadClientLedger(lastLedgerClientId);
@@ -475,16 +617,16 @@ async function loadClients() {
   } catch (err) { showToast(err.message, true); }
 }
 
-async function loadClientLedger(clientId) {
+async function loadClientLedger(clientId, showSuccessToast = false) {
   try {
     lastLedgerClientId = clientId;
     const ledger = await apiFetch(`/api/clients/${clientId}/ledger`);
     const box = document.getElementById('client-ledger');
     const invoices = (ledger.openInvoices || []).map(inv =>
       `${inv.invoiceNumber}: outstanding ${money(inv.outstandingAmount)} (${inv.status})`).join('<br>') || 'No open invoices';
-    box.innerHTML = `<strong>${ledger.clientCode} — ${ledger.name}</strong><br>
-      Billed ${money(ledger.billedTotal)} | Paid ${money(ledger.paidTotal)} | Outstanding ${money(ledger.outstandingTotal)} | Credit ${money(ledger.onAccountCredit)}<br>${invoices}`;
+    box.innerHTML = `<strong>${ledger.clientCode} — ${ledger.name}</strong><br>Billed ${money(ledger.billedTotal)} | Paid ${money(ledger.paidTotal)} | Outstanding ${money(ledger.outstandingTotal)} | Credit ${money(ledger.onAccountCredit)}<br>${invoices}`;
     box.classList.remove('hidden');
+    if (showSuccessToast) showToast(`Ledger loaded for ${ledger.clientCode}`);
   } catch (err) { showToast(err.message, true); }
 }
 
@@ -621,12 +763,21 @@ async function releaseHold(id) {
 }
 
 async function sendReminder(id) {
+  const box = document.getElementById('reminder-box');
   try {
-    const r = await apiFetch(`/api/reports/invoices/${id}/reminder`, { method: 'POST' });
-    const box = document.getElementById('reminder-box');
-    box.innerHTML = `<strong>Reminder Prepared for ${r.clientName} (${r.invoiceNumber})</strong>\n${r.message}\n\n<a href="${r.whatsappLink}" target="_blank">Open WhatsApp Share Link</a> | Email Status: ${r.channelStatus}`;
+    showToast('Sending reminder email...');
+    box.innerHTML = 'Sending reminder email...';
     box.classList.remove('hidden');
-  } catch (err) { showToast(err.message, true); }
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const r = await apiFetch(`/api/reports/invoices/${id}/reminder`, { method: 'POST' });
+    box.innerHTML = `<strong>Reminder emailed to ${r.clientName} (${r.invoiceNumber})</strong>\nFrom: ${r.fromEmail}\nTo: ${r.toEmail}\nStatus: ${r.channelStatus}\n\n${r.message}`;
+    box.classList.remove('hidden');
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    showToast(`Reminder sent to ${r.toEmail}`);
+  } catch (err) {
+    box.classList.add('hidden');
+    showToast(err.message, true);
+  }
 }
 
 async function loadCreditNotes() {
@@ -731,6 +882,7 @@ async function handleCsvImport(e) {
     box.textContent = `Total: ${summary.totalRows} | Matched: ${summary.autoMatched} | Partial/Credit: ${summary.partialOrCredit} | Suspense: ${summary.routedToSuspense} | Rejected: ${summary.rejectedDuplicateOrInvalid}` +
       (summary.errors.length ? '\n' + summary.errors.join('\n') : '');
     box.classList.remove('hidden');
+    showToast(`Imported ${summary.totalRows} CSV row(s)`);
     loadPayments();
   } catch (err) { showToast(err.message, true); }
 }
@@ -746,7 +898,7 @@ async function runAutoMatch(paymentId) {
   } catch (err) { showToast(err.message, true); }
 }
 
-async function loadSuspense() {
+async function loadSuspense(showSuccessToast = false) {
   try {
     await loadMeta();
     populateClientDropdowns();
@@ -759,6 +911,7 @@ async function loadSuspense() {
           <td><button class="btn-primary btn-sm" onclick="selectSuspense(${p.paymentId}, '${p.bankReference}', ${p.unallocatedAmount})">Review</button></td>
         </tr>`).join('')
       : '<tr><td colspan="4" class="muted">Suspense queue is clear.</td></tr>';
+    if (showSuccessToast) showToast('Suspense queue refreshed');
   } catch (err) { showToast(err.message, true); }
 }
 
@@ -833,6 +986,7 @@ async function handleParseRemark(e) {
     const box = document.getElementById('ai-remark-output');
     box.textContent = JSON.stringify(res, null, 2);
     box.classList.remove('hidden');
+    showToast('Remark parsed');
   } catch (err) { showToast(err.message, true); }
 }
 
@@ -846,6 +1000,7 @@ async function handleAskInsight(e) {
     const box = document.getElementById('ai-insight-output');
     box.textContent = `[${res.provider}] ${res.answer}`;
     box.classList.remove('hidden');
+    showToast('Insight ready');
   } catch (err) { showToast(err.message, true); }
 }
 
@@ -854,12 +1009,12 @@ async function loadReportsAndAudit() {
     await loadMeta();
     const [aging, logs] = await Promise.all([apiFetch('/api/reports/aging'), apiFetch('/api/audit-logs?limit=50')]);
     document.getElementById('aging-buckets').innerHTML = Object.entries(aging.bucketTotals).map(([k, v]) =>
-      `<div class="kpi-card"><div class="kpi-label">${k.replaceAll('_', ' ')}</div><div class="kpi-value">${money(v)}</div></div>`).join('');
+      `<div class="kpi-card"><div class="kpi-label">${formatAgingBucket(k)}</div><div class="kpi-value">${money(v)}</div></div>`).join('');
 
     document.querySelector('#aging-table tbody').innerHTML = aging.invoices.map(i => `
       <tr>
         <td><strong>${i.invoiceNumber}</strong></td><td>${clientName(i.clientId)}</td><td>${i.dueDate}</td>
-        <td>${i.overdueDays}</td><td><span class="badge ${i.overdueDays > settings().agingBucket1Days ? 'err' : i.overdueDays > 0 ? 'warn' : 'ok'}">${i.bucket}</span></td>
+        <td>${i.overdueDays}</td><td><span class="badge ${i.overdueDays > settings().agingBucket1Days ? 'err' : i.overdueDays > 0 ? 'warn' : 'ok'}">${formatAgingBucket(i.bucket)}</span></td>
         <td>${money(i.outstandingAmount)}</td>
       </tr>`).join('');
 
@@ -959,3 +1114,25 @@ async function toggleLookup(id, active) {
     loadSettingsPage();
   } catch (err) { showToast(err.message, true); }
 }
+
+(function openSetupFromEmailLink() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('setup') === '1') {
+    showSetupForm(params.get('email') || '');
+  }
+})();
+
+document.addEventListener('click', (event) => {
+  const btn = event.target.closest('button');
+  if (!btn) return;
+  beginButtonBusy(btn);
+  setTimeout(scheduleBusyClear, 0);
+}, true);
+
+document.addEventListener('submit', (event) => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  const btn = form.querySelector('button[type="submit"], button:not([type])');
+  if (btn) beginButtonBusy(btn);
+  setTimeout(scheduleBusyClear, 0);
+}, true);
