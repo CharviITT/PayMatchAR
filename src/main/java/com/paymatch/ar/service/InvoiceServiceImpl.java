@@ -135,8 +135,9 @@ public class InvoiceServiceImpl implements InvoiceService {
             throw new IllegalArgumentException("Hold reason is required");
         }
         Invoice invoice = findOrThrow(invoiceId);
-        if (invoice.getStatus() == InvoiceStatus.PAID || invoice.getStatus() == InvoiceStatus.CANCELLED) {
-            throw new BusinessRuleException("Cannot place PAID or CANCELLED invoice on hold");
+        if (invoice.getStatus() == InvoiceStatus.DRAFT || invoice.getStatus() == InvoiceStatus.PAID
+                || invoice.getStatus() == InvoiceStatus.CANCELLED) {
+            throw new BusinessRuleException("Cannot place DRAFT, PAID, or CANCELLED invoice on hold");
         }
         invoiceRepository.updateHoldStatus(invoiceId, HoldStatus.ON_HOLD, reason.trim());
         invoice.setHoldStatus(HoldStatus.ON_HOLD);

@@ -53,6 +53,9 @@ public class CreditNoteServiceImpl implements CreditNoteService {
         if (!invoice.canAcceptCreditNote()) {
             throw new BusinessRuleException("Credit Note cannot be issued for DRAFT or CANCELLED invoice");
         }
+        if (invoice.isOnHold()) {
+            throw new BusinessRuleException("Credit Note cannot be issued for an invoice that is ON_HOLD");
+        }
         if (request.amount().compareTo(invoice.getOutstandingAmount()) > 0) {
             throw new BusinessRuleException("Credit Note amount exceeds invoice outstanding balance");
         }
