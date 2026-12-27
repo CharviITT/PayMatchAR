@@ -25,7 +25,9 @@ import org.springframework.stereotype.Component;
 public class RuleBasedFallbackAdapter implements IAIService {
 
     private static final Pattern FULL_INV_PATTERN = Pattern.compile("[A-Z]{2,10}-\\d{4}-[A-Z0-9]+", Pattern.CASE_INSENSITIVE);
-    private static final Pattern TDS_PATTERN = Pattern.compile("(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%?\\s*tds|tds\\s*(\\d{1,2}(?:\\.\\d{1,2})?)%?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TDS_PATTERN = Pattern.compile(
+            "(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%\\s*tds|tds\\s*(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%|tds\\s*(\\d{1,2}(?:\\.\\d{1,2})?)(?!\\d)",
+            Pattern.CASE_INSENSITIVE);
 
     private final SettingsService settingsService;
 
@@ -165,7 +167,9 @@ public class RuleBasedFallbackAdapter implements IAIService {
     private BigDecimal extractTdsPercent(String remark) {
         Matcher matcher = TDS_PATTERN.matcher(remark);
         if (matcher.find()) {
-            String num = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+            String num = matcher.group(1) != null ? matcher.group(1)
+                    : matcher.group(2) != null ? matcher.group(2)
+                    : matcher.group(3);
             if (num != null) {
                 return new BigDecimal(num);
             }

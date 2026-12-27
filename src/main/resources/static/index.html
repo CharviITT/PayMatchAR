@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PayMatch AR — Smart Invoice &amp; Payment Reconciliation</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=qa-final-3" />
 </head>
 <body>
   <div id="auth-view" class="auth-wrapper">
@@ -24,6 +24,21 @@
         <input type="password" id="login-password" placeholder="Enter password" required />
         <button type="submit" class="btn-primary full">Sign In</button>
       </form>
+      <form id="setup-form" class="hidden" onsubmit="handleSetPassword(event)">
+        <p class="muted">First-time staff: enter the setup code from your email, then choose your own password.</p>
+        <label>Email</label>
+        <input type="email" id="setup-email" placeholder="Enter email" required />
+        <label>Setup Code</label>
+        <input id="setup-code" placeholder="Enter setup code" required />
+        <label>New Password</label>
+        <input type="password" id="setup-password" placeholder="At least 8 characters" required />
+        <label>Confirm Password</label>
+        <input type="password" id="setup-confirm" placeholder="Re-enter password" required />
+        <button type="submit" class="btn-primary full">Save Password</button>
+      </form>
+      <p class="muted persona-help">
+        <button type="button" class="btn-secondary" id="auth-mode-toggle" onclick="toggleAuthMode()">First-time staff? Set your password</button>
+      </p>
       <p class="muted persona-help">Or continue as a demo persona</p>
       <div class="persona-grid">
         <button type="button" class="persona-card" onclick="loginAsPersona('admin')">
@@ -79,7 +94,7 @@
       <section id="section-dashboard" class="view">
         <div class="page-head">
           <h2>Executive Dashboard</h2>
-          <button class="btn-secondary" onclick="loadDashboard()">Refresh</button>
+          <button class="btn-secondary" onclick="loadDashboard(true)">Refresh</button>
         </div>
         <div id="kpi-grid" class="kpi-grid"></div>
         <div class="two-col">
@@ -114,12 +129,13 @@
             <form onsubmit="handleRegister(event)" class="grid-form admin-only">
               <div><label>Full Name</label><input id="reg-name" required /></div>
               <div><label>Email</label><input type="email" id="reg-email" required /></div>
-              <div><label>Password</label><input type="password" id="reg-password" required /></div>
               <div><label>Role</label><select id="reg-role" required></select></div>
               <button type="submit" class="btn-primary">Register Staff</button>
             </form>
+            <p class="muted">Admin creates the account. PayMatch emails the setup code and login page link to the staff email.</p>
+            <div id="staff-setup-box" class="callout hidden"></div>
             <div class="table-wrap">
-              <table id="users-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Action</th></tr></thead><tbody></tbody></table>
+              <table id="users-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Password</th><th>Active</th><th>Action</th></tr></thead><tbody></tbody></table>
             </div>
           </div>
         </div>
@@ -256,7 +272,7 @@
       <section id="section-suspense" class="view hidden">
         <div class="page-head">
           <h2>Suspense Reconciliation Workbench</h2>
-          <button class="btn-secondary" onclick="loadSuspense()">Refresh Queue</button>
+          <button class="btn-secondary" onclick="loadSuspense(true)">Refresh Queue</button>
         </div>
         <div class="two-col">
           <div class="card">
@@ -364,6 +380,6 @@
     </main>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=qa-final-3"></script>
 </body>
 </html>

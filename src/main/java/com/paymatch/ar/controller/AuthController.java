@@ -3,6 +3,7 @@ package com.paymatch.ar.controller;
 import com.paymatch.ar.dto.AuthResponse;
 import com.paymatch.ar.dto.LoginRequest;
 import com.paymatch.ar.dto.RegisterRequest;
+import com.paymatch.ar.dto.SetPasswordRequest;
 import com.paymatch.ar.dto.UserResponse;
 import com.paymatch.ar.service.AuthService;
 import com.paymatch.ar.service.SessionRegistry;
@@ -49,6 +50,18 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@RequestBody LoginRequest request) {
         return ResponseEntity.ok(authService.login(request));
+    }
+
+    @PostMapping("/set-password")
+    public ResponseEntity<UserResponse> setPassword(@RequestBody SetPasswordRequest request) {
+        return ResponseEntity.ok(authService.setPassword(request));
+    }
+
+    @PostMapping("/users/{userId}/setup-email")
+    public ResponseEntity<UserResponse> resendSetupEmail(
+            @PathVariable Long userId,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(authService.resendSetupEmail(userId, CurrentUser.require(request).userId()));
     }
 
     @PostMapping("/logout")

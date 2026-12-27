@@ -9,6 +9,9 @@ public record UserResponse(
         String email,
         Role role,
         boolean active,
-        Instant createdAt
+        Instant createdAt,
+        boolean passwordSet,
+        String setupCode,
+        boolean setupEmailSent
 ) {
 }

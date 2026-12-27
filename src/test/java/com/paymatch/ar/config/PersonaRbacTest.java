@@ -36,6 +36,7 @@ class PersonaRbacTest {
     @CsvSource({
             "GET,/api/health",
             "POST,/api/auth/login",
+            "POST,/api/auth/set-password",
             "POST,/api/auth/logout"
     })
     void publicEndpointsDoNotRequireAPersona(String method, String path) throws Exception {
@@ -127,6 +128,7 @@ class PersonaRbacTest {
                 Arguments.of("PATCH", "/api/periods/1/close"),
                 Arguments.of("PATCH", "/api/periods/1/reopen"),
                 Arguments.of("PATCH", "/api/auth/users/2/status"),
+                Arguments.of("POST", "/api/auth/users/2/setup-email"),
                 Arguments.of("PATCH", "/api/credit-notes/9/approve"),
                 Arguments.of("PATCH", "/api/credit-notes/9/reject"),
                 Arguments.of("PUT", "/api/settings"),

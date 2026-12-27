@@ -21,7 +21,7 @@ public class JdbcUserRepository implements UserRepository {
 
     private static final RowMapper<User> USER_ROW_MAPPER = (rs, rowNum) -> {
         Timestamp createdTs = rs.getTimestamp("created_at");
-        return new User(
+        User user = new User(
                 rs.getLong("user_id"),
                 rs.getString("full_name"),
                 rs.getString("email"),
@@ -30,6 +30,8 @@ public class JdbcUserRepository implements UserRepository {
                 rs.getBoolean("is_active"),
                 createdTs != null ? createdTs.toInstant() : null
         );
+        user.setPasswordSetupCode(rs.getString("password_setup_code"));
+        return user;
     };
 
     private final JdbcOperations jdbcOperations;
@@ -40,7 +42,7 @@ public class JdbcUserRepository implements UserRepository {
 
     @Override
     public User save(User user) {
-        String sql = "INSERT INTO users (full_name, email, password_hash, role, is_active) VALUES (?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO users (full_name, email, password_hash, password_setup_code, role, is_active) VALUES (?, ?, ?, ?, ?, ?)";
         KeyHolder keyHolder = new GeneratedKeyHolder();
 
         jdbcOperations.update(connection -> {
@@ -48,8 +50,9 @@ public class JdbcUserRepository implements UserRepository {
             ps.setString(1, user.getFullName());
             ps.setString(2, user.getEmail());
             ps.setString(3, user.getPasswordHash());
-            ps.setString(4, user.getRole().name());
-            ps.setBoolean(5, user.isActive());
+            ps.setString(4, user.getPasswordSetupCode());
+            ps.setString(5, user.getRole().name());
+            ps.setBoolean(6, user.isActive());
             return ps;
         }, keyHolder);
 
@@ -61,21 +64,21 @@ public class JdbcUserRepository implements UserRepository {
 
     @Override
     public Optional<User> findByEmail(String email) {
-        String sql = "SELECT user_id, full_name, email, password_hash, role, is_active, created_at FROM users WHERE email = ?";
+        String sql = "SELECT user_id, full_name, email, password_hash, password_setup_code, role, is_active, created_at FROM users WHERE email = ?";
         List<User> results = jdbcOperations.query(sql, USER_ROW_MAPPER, email);
         return results.stream().findFirst();
     }
 
     @Override
     public Optional<User> findById(Long userId) {
-        String sql = "SELECT user_id, full_name, email, password_hash, role, is_active, created_at FROM users WHERE user_id = ?";
+        String sql = "SELECT user_id, full_name, email, password_hash, password_setup_code, role, is_active, created_at FROM users WHERE user_id = ?";
         List<User> results = jdbcOperations.query(sql, USER_ROW_MAPPER, userId);
         return results.stream().findFirst();
     }
 
     @Override
     public List<User> findAll() {
-        String sql = "SELECT user_id, full_name, email, password_hash, role, is_active, created_at FROM users ORDER BY user_id ASC";
+        String sql = "SELECT user_id, full_name, email, password_hash, password_setup_code, role, is_active, created_at FROM users ORDER BY user_id ASC";
         return jdbcOperations.query(sql, USER_ROW_MAPPER);
     }
 
@@ -83,6 +86,12 @@ public class JdbcUserRepository implements UserRepository {
     public void updateActiveStatus(Long userId, boolean active) {
         String sql = "UPDATE users SET is_active = ? WHERE user_id = ?";
         jdbcOperations.update(sql, active, userId);
+    }
+
+    @Override
+    public void updatePassword(Long userId, String passwordHash) {
+        String sql = "UPDATE users SET password_hash = ?, password_setup_code = NULL WHERE user_id = ?";
+        jdbcOperations.update(sql, passwordHash, userId);
     }
 
     @Override

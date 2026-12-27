@@ -3,7 +3,10 @@ package com.paymatch.ar.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.paymatch.ar.dto.AgingReportResponse;
@@ -17,11 +20,14 @@ import com.paymatch.ar.repository.AccountingPeriodRepository;
 import com.paymatch.ar.repository.ClientRepository;
 import com.paymatch.ar.repository.CreditNoteRepository;
 import com.paymatch.ar.repository.InvoiceRepository;
+import com.paymatch.ar.dto.ReminderResponse;
+import com.paymatch.ar.model.Role;
+import com.paymatch.ar.model.User;
 import com.paymatch.ar.repository.PaymentRepository;
+import com.paymatch.ar.repository.UserRepository;
 import com.paymatch.ar.service.ai.RuleBasedFallbackAdapter;
 import com.paymatch.ar.service.notification.ConsoleNotificationService;
-import com.paymatch.ar.service.notification.EmailNotificationService;
-import com.paymatch.ar.service.notification.WhatsAppNotificationService;
+import com.paymatch.ar.service.notification.ReminderMailer;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -51,6 +57,16 @@ class AiAndReportServiceTest {
         RemarkParseResult result = adapter.parseBankRemark("NEFT ACME INV-2026-0101 11800", List.of());
 
         assertEquals(List.of("INV-2026-0101"), result.invoiceNumbers());
+    }
+
+    @Test
+    void ruleBasedParserDoesNotTreatTdsAmountAsPercent() {
+        RuleBasedFallbackAdapter adapter = new RuleBasedFallbackAdapter(TestSettings.defaults());
+        RemarkParseResult result = adapter.parseBankRemark(
+                "NEFT from ACME for INV-2026-0103 less TDS 200", List.of());
+
+        assertEquals(List.of("INV-2026-0103"), result.invoiceNumbers());
+        assertEquals(BigDecimal.ZERO, result.detectedTdsPercent());
     }
 
     @Test
@@ -89,10 +105,63 @@ class AiAndReportServiceTest {
     }
 
     @Test
-    void whatsAppServiceBuildsEncodedLink() {
-        WhatsAppNotificationService wa = new WhatsAppNotificationService();
-        String link = wa.buildShareLink("+91 98765-43210", "Pay INV-1");
-        assertTrue(link.startsWith("https://wa.me/919876543210?text=Pay+INV-1"));
+    void reminderEmailsClientFromFinanceAdminAddress() {
+        InvoiceRepository invoiceRepo = mock(InvoiceRepository.class);
+        ClientRepository clientRepo = mock(ClientRepository.class);
+        UserRepository userRepo = mock(UserRepository.class);
+        ReminderMailer emailService = mock(ReminderMailer.class);
+        AuditService auditService = mock(AuditService.class);
+
+        Invoice invoice = buildInvoice(1L, "INV-2026-0101", 101L, LocalDate.now().minusDays(3), "11800.00");
+        Client client = new Client(101L, "ACME-01", "Acme Tech Pvt Ltd", "accounts@acmetech.in",
+                "+919876543210", null, 30, new BigDecimal("250000.00"), BigDecimal.ZERO, null);
+        User admin = new User(1L, "Charvi Bapna", "charvi.bapna@intimetec.com", "hash",
+                Role.FINANCE_ADMIN, true, null);
+
+        when(invoiceRepo.findById(1L)).thenReturn(java.util.Optional.of(invoice));
+        when(clientRepo.findById(101L)).thenReturn(java.util.Optional.of(client));
+        when(userRepo.findById(1L)).thenReturn(java.util.Optional.of(admin));
+        when(emailService.sendReminder(eq("charvi.bapna@intimetec.com"), eq("accounts@acmetech.in"),
+                anyString(), anyString())).thenReturn("SENT");
+
+        ReportService reportService = newReportService(invoiceRepo, clientRepo, userRepo, emailService, auditService);
+        ReminderResponse response = reportService.sendInvoiceReminder(1L, 1L);
+
+        assertEquals("SENT", response.channelStatus());
+        assertEquals("charvi.bapna@intimetec.com", response.fromEmail());
+        assertEquals("accounts@acmetech.in", response.toEmail());
+        verify(emailService).sendReminder(eq("charvi.bapna@intimetec.com"), eq("accounts@acmetech.in"),
+                eq("Payment Reminder: INV-2026-0101"), anyString());
+    }
+
+    @Test
+    void clerkReminderStillSendsFromFinanceAdminEmail() {
+        InvoiceRepository invoiceRepo = mock(InvoiceRepository.class);
+        ClientRepository clientRepo = mock(ClientRepository.class);
+        UserRepository userRepo = mock(UserRepository.class);
+        ReminderMailer emailService = mock(ReminderMailer.class);
+
+        Invoice invoice = buildInvoice(3L, "INV-2026-0103", 101L, LocalDate.now().minusDays(2), "8223.00");
+        Client client = new Client(101L, "ACME-01", "Acme Tech Pvt Ltd", "accounts@acmetech.in",
+                null, null, 30, new BigDecimal("250000.00"), BigDecimal.ZERO, null);
+        User clerk = new User(2L, "Meenakshi Rao", "clerk@paymatch.local", "hash",
+                Role.AR_CLERK, true, null);
+        User admin = new User(1L, "Charvi Bapna", "charvi.bapna@intimetec.com", "hash",
+                Role.FINANCE_ADMIN, true, null);
+
+        when(invoiceRepo.findById(3L)).thenReturn(java.util.Optional.of(invoice));
+        when(clientRepo.findById(101L)).thenReturn(java.util.Optional.of(client));
+        when(userRepo.findById(2L)).thenReturn(java.util.Optional.of(clerk));
+        when(userRepo.findAll()).thenReturn(List.of(admin, clerk));
+        when(emailService.sendReminder(eq("charvi.bapna@intimetec.com"), eq("accounts@acmetech.in"),
+                anyString(), anyString())).thenReturn("SENT");
+
+        ReportService reportService = newReportService(
+                invoiceRepo, clientRepo, userRepo, emailService, mock(AuditService.class));
+        ReminderResponse response = reportService.sendInvoiceReminder(3L, 2L);
+
+        assertEquals("charvi.bapna@intimetec.com", response.fromEmail());
+        assertEquals("accounts@acmetech.in", response.toEmail());
     }
 
     @Test
@@ -105,18 +174,9 @@ class AiAndReportServiceTest {
                 buildInvoice(4L, "INV-4", 101L, LocalDate.now().minusDays(75), "4000.00")
         ));
 
-        ReportService reportService = new ReportServiceImpl(
-                invoiceRepo,
-                mock(PaymentRepository.class),
-                mock(CreditNoteRepository.class),
-                mock(AccountingPeriodRepository.class),
-                mock(ClientRepository.class),
-                new RuleBasedFallbackAdapter(TestSettings.defaults()),
-                List.of(new ConsoleNotificationService(), new EmailNotificationService(), new WhatsAppNotificationService()),
-                new WhatsAppNotificationService(),
-                mock(AuditService.class),
-                TestSettings.defaults()
-        );
+        ReportService reportService = newReportService(
+                invoiceRepo, mock(ClientRepository.class), mock(UserRepository.class),
+                mock(ReminderMailer.class), mock(AuditService.class));
 
         AgingReportResponse report = reportService.buildAgingReport();
 
@@ -152,15 +212,38 @@ class AiAndReportServiceTest {
                 creditNoteRepo,
                 periodRepo,
                 mock(ClientRepository.class),
+                mock(UserRepository.class),
                 new RuleBasedFallbackAdapter(TestSettings.defaults()),
-                List.of(new ConsoleNotificationService(), new EmailNotificationService(), new WhatsAppNotificationService()),
-                new WhatsAppNotificationService(),
+                mock(ReminderMailer.class),
+                new ConsoleNotificationService(),
                 mock(AuditService.class),
-                TestSettings.defaults()
+                TestSettings.defaults(),
+                ""
         );
 
         assertEquals("2026-12", reportService.buildDashboardSummary().activePeriodCode());
         assertEquals("OPEN", reportService.buildDashboardSummary().activePeriodStatus());
+    }
+
+    private ReportService newReportService(InvoiceRepository invoiceRepo,
+                                           ClientRepository clientRepo,
+                                           UserRepository userRepo,
+                                           ReminderMailer emailService,
+                                           AuditService auditService) {
+        return new ReportServiceImpl(
+                invoiceRepo,
+                mock(PaymentRepository.class),
+                mock(CreditNoteRepository.class),
+                mock(AccountingPeriodRepository.class),
+                clientRepo,
+                userRepo,
+                new RuleBasedFallbackAdapter(TestSettings.defaults()),
+                emailService,
+                new ConsoleNotificationService(),
+                auditService,
+                TestSettings.defaults(),
+                ""
+        );
     }
 
     private Invoice buildInvoice(Long id, String num, Long clientId, LocalDate dueDate, String outstanding) {

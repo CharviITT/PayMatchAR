@@ -72,16 +72,22 @@ public class ReconciliationInsightServiceImpl implements ReconciliationInsightSe
 
         long overdueCount = allInvoices.stream()
                 .filter(i -> i.getOutstandingAmount().compareTo(BigDecimal.ZERO) > 0)
-                .filter(i -> i.getDueDate().isBefore(LocalDate.now()))
+                .filter(i -> i.getDueDate() != null && i.getDueDate().isBefore(LocalDate.now()))
                 .count();
+
+        BigDecimal overdueTotal = allInvoices.stream()
+                .filter(i -> i.getOutstandingAmount().compareTo(BigDecimal.ZERO) > 0)
+                .filter(i -> i.getDueDate() != null && i.getDueDate().isBefore(LocalDate.now()))
+                .map(Invoice::getOutstandingAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal suspenseTotal = suspense.stream()
                 .map(Payment::getUnallocatedAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         String summary = String.format(
-                "Clients: %d, Total Open Receivables: ₹%s, Overdue Invoices: %d, Suspense Queue: %d payment(s) totaling ₹%s.",
-                clients.size(), totalReceivable.toPlainString(), overdueCount,
+                "Clients: %d, Total Open Receivables: ₹%s, Overdue Balance: ₹%s, Overdue Invoices: %d, Suspense Queue: %d payment(s) totaling ₹%s.",
+                clients.size(), totalReceivable.toPlainString(), overdueTotal.toPlainString(), overdueCount,
                 suspense.size(), suspenseTotal.toPlainString());
 
         return aiService.answerInsight(question, summary);

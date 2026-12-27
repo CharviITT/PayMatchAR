@@ -16,4 +16,6 @@ public interface ReportService {
     DashboardSummaryResponse buildDashboardSummary();
 
     ReminderResponse sendInvoiceReminder(Long invoiceId, Long userId);
+
+    int sendOverdueReminders();
 }
